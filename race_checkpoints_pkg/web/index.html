@@ -75,7 +75,7 @@
 
   <section>
     <h2>Track</h2>
-    <svg id="track" viewBox="30 120 1110 510" role="img" aria-label="Track map with checkpoints and estimated car position">
+    <svg id="track" viewBox="40 155 1110 470" role="img" aria-label="Track map with checkpoints and estimated car position">
       <path id="loop" fill="none" stroke="var(--track)" stroke-width="70" stroke-linejoin="round"/>
       <path id="centre" fill="none" stroke="var(--bg)" stroke-width="4" stroke-dasharray="18 22"/>
       <g id="arrows"></g>
@@ -113,11 +113,35 @@
 </main>
 <script>
 const COLORS = { START: 'var(--start)', A: 'var(--a)', B: 'var(--b)', C: 'var(--c)', GOAL: 'var(--goal)' };
-// Track centre line traced from the team's drawing (track sample drawing.png, 1160x660 px),
-// listed in driving order (clockwise) starting at the bottom middle, where Start is.
-const TRACK = [[600, 582], [400, 568], [250, 548], [150, 505], [100, 420], [90, 330], [115, 255], [160, 200],
-  [230, 160], [300, 180], [340, 240], [380, 280], [480, 290], [600, 300], [720, 296], [850, 282], [920, 240],
-  [965, 195], [1010, 180], [1055, 225], [1085, 320], [1095, 430], [1080, 515], [990, 568], [800, 585]];
+// Track centre line, based on the team's drawing (docs/track_drawing.png, 1160x660 px): a long bottom
+// straight, a shorter top straight in the dip between two lobes, and circular turns at each end.
+// Built from exact lines and arcs, in driving order (clockwise) starting at the bottom middle (Start).
+const TURN_R = 185;                       // radius of the two end turns
+const LEFT_C = [275, 390], RIGHT_C = [915, 390];
+const KINK_R = 60, TOP_Y = 300;           // bend joining each lobe to the top straight, and the straight's height
+function buildTrack() {
+  const pts = [], rad = Math.PI / 180, step = 4;
+  const line = (a, b) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    for (let i = 0; i < n; i++) pts.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); };
+  const arc = (c, r, d0, d1) => { const n = Math.max(2, Math.ceil(Math.abs(d1 - d0) * rad * r / step));
+    for (let i = 0; i < n; i++) { const t = (d0 + (d1 - d0) * i / n) * rad; pts.push([c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)]); } };
+  // where the left turn hands over to the bend, chosen so the top straight lands at TOP_Y
+  const lobeEnd = 360 + Math.asin((TOP_Y - KINK_R - LEFT_C[1]) / (TURN_R + KINK_R)) / rad;
+  const P = [LEFT_C[0] + TURN_R * Math.cos(lobeEnd * rad), LEFT_C[1] + TURN_R * Math.sin(lobeEnd * rad)];
+  // the bend's centre lies further out on the same radius, so the two arcs meet smoothly at P
+  const KL = [P[0] + KINK_R * Math.cos(lobeEnd * rad), P[1] + KINK_R * Math.sin(lobeEnd * rad)];
+  const midX = (LEFT_C[0] + RIGHT_C[0]) / 2, bottomY = LEFT_C[1] + TURN_R, topY = KL[1] + KINK_R;
+  const KR = [2 * midX - KL[0], KL[1]];                 // mirror image on the right
+  line([midX, bottomY], [LEFT_C[0], bottomY]);          // bottom straight (first half, to the left)
+  arc(LEFT_C, TURN_R, 90, lobeEnd);                     // left turn, up over the left lobe
+  arc(KL, KINK_R, lobeEnd - 180, 90);                   // bend down into the top straight
+  line([KL[0], topY], [KR[0], topY]);                   // top straight
+  arc(KR, KINK_R, 90, 360 - lobeEnd);                   // bend up into the right lobe
+  arc(RIGHT_C, TURN_R, 540 - lobeEnd, 450);             // right turn, down to the bottom
+  line([RIGHT_C[0], bottomY], [midX, bottomY]);         // bottom straight (second half)
+  return pts;
+}
+const TRACK = buildTrack();
 // Where each marker sits along the lap (0 = Start, 1 = back at Start). Edit to match the real track.
 const POS = { START: 0.0, A: 0.25, B: 0.5, C: 0.75, GOAL: 0.95 };
 const DEFAULT_LAP_S = 20;   // guess used for the car estimate until a valid lap has been timed
