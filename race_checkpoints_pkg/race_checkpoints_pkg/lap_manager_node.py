@@ -1,0 +1,139 @@
+"""Lap manager: checkpoint order, lap times, auto-stop after N circuits, results file.
+
+Sits between lane following and the motor driver:
+    lane_guidance_node --/cmd_vel_lane--> lap_manager_node --/cmd_vel--> VESC
+While racing it forwards lane-following commands unchanged; once the race is finished
+(or on shutdown) it publishes zero throttle and drops further lane commands.
+"""
+import csv
+import json
+import os
+import time
+from datetime import datetime
+
+import rclpy
+from geometry_msgs.msg import Twist
+from rclpy.node import Node
+from std_msgs.msg import String
+
+from race_checkpoints_pkg.lap_logic import LapTracker
+
+NODE_NAME = 'lap_manager_node'
+
+
+class LapManager(Node):
+    def __init__(self):
+        super().__init__(NODE_NAME)
+        self.declare_parameters('', [
+            ('laps_target', 3),
+            ('cooldown_s', 3.0),
+            ('min_lap_s', 8.0),
+            ('zero_throttle', 0.0),
+            ('results_dir', '/home/projects/race_results'),
+            ('input_cmd_topic', '/cmd_vel_lane'),
+            ('output_cmd_topic', '/cmd_vel'),
+        ])
+        gp = lambda n: self.get_parameter(n).value  # noqa: E731
+        self.tracker = LapTracker(gp('laps_target'), gp('cooldown_s'), gp('min_lap_s'))
+        self.zero_throttle = float(gp('zero_throttle'))
+        self.results_dir = gp('results_dir')
+        self.stopped = False
+        self.saved = False
+        self.stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+
+        self.cmd_pub = self.create_publisher(Twist, gp('output_cmd_topic'), 10)
+        self.status_pub = self.create_publisher(String, '/race/status', 10)
+        self.create_subscription(Twist, gp('input_cmd_topic'), self.on_cmd, 10)
+        self.create_subscription(String, '/race/checkpoint', self.on_checkpoint, 10)
+        self.create_timer(0.5, self.publish_status)
+        self.create_timer(0.05, self.hold_stop)
+        self.get_logger().info(f'Lap manager ready: {gp("laps_target")} laps, START -> A -> B -> C -> FINISH')
+
+    def now(self):
+        return time.monotonic()
+
+    def on_cmd(self, msg):
+        if not self.stopped:
+            self.cmd_pub.publish(msg)
+
+    def stop_car(self):
+        msg = Twist()
+        msg.linear.x = self.zero_throttle
+        msg.angular.z = 0.0
+        self.cmd_pub.publish(msg)
+
+    def hold_stop(self):
+        if self.stopped:
+            self.stop_car()
+
+    def on_checkpoint(self, msg):
+        t = self.now()
+        outcome = self.tracker.on_marker(msg.data, t)
+        log = self.get_logger()
+        if outcome in ('debounced', 'ignored_done'):
+            return
+        ev = self.tracker.events[-1] if self.tracker.events else {}
+        text = f'[{msg.data}] {outcome} {ev.get("msg", "")}'.strip()
+        if outcome in ('out_of_order', 'duplicate', 'before_start', 'too_soon', 'unknown_label'):
+            log.warn(text)
+        else:
+            log.info(text)
+        if outcome in ('lap_finished', 'race_finished'):
+            lap = self.tracker.laps[-1]
+            log.info(f'Lap {lap["lap"]}: {lap["lap_time_s"]:.2f}s '
+                     f'{"VALID" if lap["valid"] else "INVALID"} missing={lap["missing"]} '
+                     f'flags={lap["out_of_order"]}')
+            self.save_results()
+        if outcome == 'race_finished':
+            self.stopped = True
+            self.stop_car()
+            best = self.tracker.best_valid_lap()
+            log.info('RACE FINISHED, car stopped. Best valid lap: '
+                     + (f'lap {best["lap"]} {best["lap_time_s"]:.2f}s' if best else 'none'))
+        self.publish_status()
+
+    def publish_status(self):
+        self.status_pub.publish(String(data=json.dumps(self.tracker.status(self.now()))))
+
+    def save_results(self):
+        os.makedirs(self.results_dir, exist_ok=True)
+        base = os.path.join(self.results_dir, f'race_{self.stamp}')
+        res = self.tracker.results()
+        res['saved_at'] = datetime.now().isoformat(timespec='seconds')
+        with open(base + '.json', 'w') as f:
+            json.dump(res, f, indent=2)
+        with open(base + '.csv', 'w', newline='') as f:
+            w = csv.writer(f)
+            w.writerow(['lap', 'lap_time_s', 'valid', 'order', 'missing', 'flags', 'duplicates',
+                        'split_A_s', 'split_B_s', 'split_C_s'])
+            for lap in res['laps']:
+                splits = {s['label']: s['split_s'] for s in lap['splits']}
+                w.writerow([lap['lap'], lap['lap_time_s'], lap['valid'], '-'.join(lap['order']),
+                            '-'.join(lap['missing']), '; '.join(lap['out_of_order']), lap['duplicates'],
+                            splits.get('A', ''), splits.get('B', ''), splits.get('C', '')])
+        self.saved = True
+        self.get_logger().info(f'Results saved to {base}.json / .csv')
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = LapManager()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.stopped = True
+        try:
+            node.stop_car()
+            if node.tracker.started:
+                node.save_results()
+        except Exception:  # noqa: BLE001 - shutting down anyway
+            pass
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()

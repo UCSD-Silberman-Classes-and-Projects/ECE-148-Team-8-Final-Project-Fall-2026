@@ -1,0 +1,23 @@
+checkpoint_detector_node:
+  ros__parameters:
+    image_topic: /camera/color/image_raw
+    aruco_dict: DICT_4X4_50
+    marker_ids: [0, 1, 2, 3, 4]
+    marker_labels: [START, A, B, C, FINISH]
+    process_hz: 10.0
+    process_width: 640
+    min_area_frac: 0.002     # raise (e.g. 0.01) if markers trigger from too far away
+    confirm_frames: 2        # consecutive frames needed before a sighting counts
+    rearm_frames: 10         # frames out of view before the same marker can count again
+    debug_image: true
+    debug_hz: 5.0
+
+lap_manager_node:
+  ros__parameters:
+    laps_target: 3
+    cooldown_s: 3.0          # repeat sightings of a marker within this window are one pass
+    min_lap_s: 8.0           # START seen sooner than this after a lap starts is ignored
+    zero_throttle: 0.0
+    results_dir: /home/projects/race_results
+    input_cmd_topic: /cmd_vel_lane
+    output_cmd_topic: /cmd_vel
