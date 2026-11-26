@@ -6,6 +6,7 @@ checks the checkpoint order and records lap times.
 ## Must-haves
 
 - Recognizes the Start and Goal markers and checkpoints A, B and C (ArUco markers).
+- Holds the car still until the Start marker is seen.
 - Checks the order Start → A → B → C → Goal. Repeat sightings are not counted twice, and missing or out-of-order checkpoints are flagged.
 - Records lap times, the time at each checkpoint, the lap count, and whether each lap was valid.
 - Stops the car automatically after 3 completed circuits and saves the results as JSON and CSV.
@@ -68,6 +69,9 @@ Every 5 s it also prints `(camera OK, N frames checked)`. Stop it with Ctrl+C.
 1. Set `camera_nav: 0` in `ucsd_robocar_nav2_pkg/config/node_config.yaml`, because the race launch starts lane following itself.
 2. Terminal 1: `ros2 launch ucsd_robocar_nav2_pkg all_nodes.launch.py` (starts the camera and VESC).
 3. Terminal 2: `source_ros2 && ros2 launch race_checkpoints_pkg race.launch.py`.
+   - Quick test (car in the air): add `laps:=1`. Show Start (wheels spin), wait 8+ s, show Goal (wheels stop).
+
+Each lap is Start → A → B → C → Goal, timed from Start to Goal. Between Goal and the next Start the car keeps driving. A lap is valid only if A, B and C were seen in order and it ended at Goal. If Goal is missed, the next Start closes that lap as invalid ("Goal missed").
 
 Results are saved after every lap to `/home/projects/race_results/race_<timestamp>.json` and `.csv` inside the container. To copy them to the Pi: `docker cp Hriday:/home/projects/race_results ~/`.
 
@@ -78,7 +82,8 @@ Results are saved after every lap to `/home/projects/race_results/race_<timestam
 | `laps_target` | 3 | circuits before auto-stop |
 | `min_area_frac` | 0.002 | minimum marker size as a fraction of the image; raise it if markers trigger from too far away |
 | `cooldown_s` | 3.0 | repeat sightings of a marker within this time count as one pass |
-| `min_lap_s` | 8.0 | a Start sighting sooner than this after a lap starts is ignored |
+| `min_lap_s` | 8.0 | a Start or Goal sooner than this after a lap starts is ignored |
+| `wait_for_start` | true | zero throttle until the Start marker is seen |
 
 ## Installing or updating on the car
 

@@ -21,3 +21,4 @@ lap_manager_node:
     results_dir: /home/projects/race_results
     input_cmd_topic: /cmd_vel_lane
     output_cmd_topic: /cmd_vel
+    wait_for_start: true     # zero throttle until the Start marker is seen

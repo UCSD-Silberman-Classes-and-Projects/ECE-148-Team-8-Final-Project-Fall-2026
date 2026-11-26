@@ -170,20 +170,21 @@ function pointAt(f) {
 }
 
 // Estimated car position (fraction of the lap) from the last checkpoint passed and section times.
-const SEQ = ['START', 'A', 'B', 'C'];
+// Lap = START -> A -> B -> C -> GOAL; after GOAL the car drives on to the next START.
 function carEstimate(r, visible) {
-  if (!r || !r.current) return null;
-  const last = r.current.last_checkpoint;
-  const nextLbl = (r.next_expected === 'FINISH' || r.next_expected === 'START') ? 'START' : r.next_expected;
+  if (!r || r.state !== 'racing' || !r.last_checkpoint || !r.next_expected) return null;
+  const last = r.last_checkpoint, next = r.next_expected;
   const fa = POS[last] ?? 0;
-  let fb = nextLbl === 'START' ? 1 : (POS[nextLbl] ?? fa);
+  let fb = next === 'START' ? 1 : (POS[next] ?? fa);
   if (fb <= fa) fb += 1;
   const laps = r.laps.filter(l => l.valid).map(l => l.lap_time_s);
   const lapGuess = laps.length ? laps.reduce((a, b) => a + b) / laps.length : DEFAULT_LAP_S;
-  const seg = (r.segment_avg_s || {})[`${last}>${nextLbl}`] || lapGuess * (fb - fa);
-  let p = Math.min((r.current.since_last_s + (r.age_s || 0)) / seg, 0.97);
-  if (visible.includes(nextLbl)) p = Math.max(p, 0.9);   // next marker in view: car is close to it
-  return { frac: fa + p * (fb - fa), basis: (r.segment_avg_s || {})[`${last}>${nextLbl}`] ? 'from earlier laps' : `assuming a ${lapGuess.toFixed(0)} s lap` };
+  const known = (r.segment_avg_s || {})[`${last}>${next}`];
+  // POS spans Start..Goal for the timed lap; scale the guess to that span
+  const seg = known || lapGuess * (fb - fa) / ((POS.GOAL ?? 1) - (POS.START ?? 0));
+  let p = Math.min((r.since_last_s + (r.age_s || 0)) / seg, 0.97);
+  if (visible.includes(next)) p = Math.max(p, 0.9);   // next marker in view: car is close to it
+  return { frac: fa + p * (fb - fa), basis: known ? 'from earlier laps' : `assuming a ${lapGuess.toFixed(0)} s lap` };
 }
 
 function el(tag, attrs, parent) {
@@ -239,7 +240,9 @@ async function tick() {
     const vis = s.visible.includes(lbl);
     const recent = s.last_seen[lbl] && s.now - s.last_seen[lbl] < 8;
     g.classList.toggle('visible', vis);
-    const fill = vis || passed.has(lbl) || (r && r.state !== 'waiting_for_start' && lbl === 'START') || (!r && recent);
+    const inLap = r && r.current;
+    const fill = vis || passed.has(lbl) || (inLap && lbl === 'START') || (!r && recent)
+      || (r && r.state === 'racing' && !inLap && lbl === 'GOAL');   // between Goal and the next Start
     c.setAttribute('fill', fill ? (COLORS[lbl] || 'var(--muted)') : 'var(--panel)');
     t.setAttribute('fill', fill ? '#fff' : 'var(--text)');
     c.setAttribute('stroke-dasharray', r && r.next_expected === lbl ? '10 7' : '');
@@ -254,10 +257,10 @@ async function tick() {
     car.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${p.ang})`);
     $('carnote').textContent = `Car position is estimated between markers (${est.basis}).`;
   } else if (r && r.state === 'finished') {
-    const p = pointAt(0);
+    const p = pointAt(POS[r.last_checkpoint] ?? POS.GOAL ?? 0);
     car.style.display = '';
     car.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${p.ang})`);
-    $('carnote').textContent = 'Race finished: car stopped at Start/Finish.';
+    $('carnote').textContent = `Race finished: car stopped after ${pretty(r.last_checkpoint || 'GOAL')}.`;
   } else {
     car.style.display = 'none';
     $('carnote').textContent = r ? 'Car appears once it passes Start.' : 'Car position appears while the lap timer is running.';
@@ -266,7 +269,8 @@ async function tick() {
   // stats
   if (r) {
     $('lap').textContent = r.current ? `${r.current.lap} / ${r.laps_target}` : `${r.laps_done} / ${r.laps_target}`;
-    $('elapsed').textContent = r.current ? fmt(r.current.elapsed_s) : '–';
+    $('elapsed').textContent = r.current ? fmt(r.current.elapsed_s)
+      : (r.state === 'racing' ? 'to Start' : '–');
     $('best').textContent = r.best_valid_lap ? `${fmt(r.best_valid_lap.lap_time_s)} (L${r.best_valid_lap.lap})` : '–';
     $('next').textContent = r.next_expected ? pretty(r.next_expected) : 'done';
     $('flags').textContent = (r.current && r.current.flags.length) ? '⚠ ' + r.current.flags.join(' · ') : '';

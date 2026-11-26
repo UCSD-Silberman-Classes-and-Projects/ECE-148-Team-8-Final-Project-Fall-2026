@@ -32,11 +32,13 @@ class LapManager(Node):
             ('results_dir', '/home/projects/race_results'),
             ('input_cmd_topic', '/cmd_vel_lane'),
             ('output_cmd_topic', '/cmd_vel'),
+            ('wait_for_start', True),   # hold zero throttle until the Start marker is seen
         ])
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         self.tracker = LapTracker(gp('laps_target'), gp('cooldown_s'), gp('min_lap_s'))
         self.zero_throttle = float(gp('zero_throttle'))
         self.results_dir = gp('results_dir')
+        self.wait_for_start = bool(gp('wait_for_start'))
         self.stopped = False
         self.saved = False
         self.stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -47,13 +49,18 @@ class LapManager(Node):
         self.create_subscription(String, '/race/checkpoint', self.on_checkpoint, 10)
         self.create_timer(0.5, self.publish_status)
         self.create_timer(0.05, self.hold_stop)
-        self.get_logger().info(f'Lap manager ready: {gp("laps_target")} laps, START -> A -> B -> C -> FINISH')
+        self.get_logger().info(f'Lap manager ready: {gp("laps_target")} lap(s) of START -> A -> B -> C -> GOAL'
+                               + (', holding throttle until START' if self.wait_for_start else ''))
 
     def now(self):
         return time.monotonic()
 
+    def holding(self):
+        """True while the car must not drive: before Start (if wait_for_start) or after the race."""
+        return self.stopped or (self.wait_for_start and not self.tracker.started)
+
     def on_cmd(self, msg):
-        if not self.stopped:
+        if not self.holding():
             self.cmd_pub.publish(msg)
 
     def stop_car(self):
@@ -63,7 +70,7 @@ class LapManager(Node):
         self.cmd_pub.publish(msg)
 
     def hold_stop(self):
-        if self.stopped:
+        if self.holding():
             self.stop_car()
 
     def on_checkpoint(self, msg):
@@ -74,11 +81,12 @@ class LapManager(Node):
             return
         ev = self.tracker.events[-1] if self.tracker.events else {}
         text = f'[{msg.data}] {outcome} {ev.get("msg", "")}'.strip()
-        if outcome in ('out_of_order', 'duplicate', 'before_start', 'too_soon', 'unknown_label'):
+        if outcome in ('out_of_order', 'duplicate', 'before_start', 'too_soon', 'unknown_label',
+                       'goal_without_start', 'lap_finished_goal_missed'):
             log.warn(text)
         else:
             log.info(text)
-        if outcome in ('lap_finished', 'race_finished'):
+        if outcome in ('lap_finished', 'lap_finished_goal_missed', 'race_finished'):
             lap = self.tracker.laps[-1]
             log.info(f'Lap {lap["lap"]}: {lap["lap_time_s"]:.2f}s '
                      f'{"VALID" if lap["valid"] else "INVALID"} missing={lap["missing"]} '

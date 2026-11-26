@@ -11,42 +11,68 @@ def run(seq, **kw):
     return tr, out
 
 
+def lap(t0, a, b, c, g):
+    """One clean lap starting at t0 with the given section times."""
+    return [('START', t0), ('A', t0 + a), ('B', t0 + a + b), ('C', t0 + a + b + c), ('GOAL', t0 + a + b + c + g)]
+
+
 def test_three_clean_laps_finish_and_stop():
-    seq = [('START', 0), ('A', 3), ('B', 6), ('C', 9), ('START', 12),
-           ('A', 15), ('B', 18), ('C', 21), ('START', 23),
-           ('A', 26), ('B', 29), ('C', 32), ('START', 36), ('A', 39)]
+    seq = lap(0, 3, 3, 3, 3) + lap(14, 3, 3, 2, 3) + lap(27, 3, 3, 3, 4) + [('START', 45), ('A', 47)]
     tr, out = run(seq)
-    assert out[0] == 'race_started'
-    assert out[4] == 'lap_finished'
-    assert out[12] == 'race_finished'
-    assert out[13] == 'ignored_done'
-    assert tr.done and len(tr.laps) == 3
-    assert all(lap['valid'] for lap in tr.laps)
-    assert [lap['lap_time_s'] for lap in tr.laps] == [12, 11, 13]
+    assert out[0] == 'race_started' and out[4] == 'lap_finished'
+    assert out[5] == 'lap_started'
+    assert out[14] == 'race_finished'
+    assert out[15:] == ['ignored_done', 'ignored_done']
+    assert tr.done and len(tr.laps) == 3 and all(l['valid'] for l in tr.laps)
+    assert [l['lap_time_s'] for l in tr.laps] == [12, 11, 13]
     assert tr.best_valid_lap()['lap'] == 2
 
 
+def test_quick_test_one_lap_start_then_goal_stops():
+    tr, out = run([('START', 0), ('GOAL', 9)], laps_target=1)
+    assert out == ['race_started', 'race_finished'] and tr.done
+    l = tr.laps[0]
+    assert not l['valid'] and l['missing'] == ['A', 'B', 'C'] and l['reached_goal']
+
+
+def test_goal_too_soon_after_start_is_ignored():
+    tr, out = run([('START', 0), ('GOAL', 3)], laps_target=1)
+    assert out[1] == 'too_soon' and not tr.done
+
+
 def test_duplicates_are_not_double_counted():
-    seq = [('START', 0), ('A', 3), ('A', 3.5), ('A', 10), ('B', 11), ('C', 12), ('START', 15)]
+    seq = [('START', 0), ('A', 3), ('A', 3.5), ('A', 10), ('B', 11), ('C', 12), ('GOAL', 15)]
     tr, out = run(seq)
-    assert out[2] == 'debounced'           # same pass
-    assert out[3] == 'duplicate'           # seen again later in the same lap
-    lap = tr.laps[0]
-    assert lap['order'] == ['A', 'B', 'C'] and lap['duplicates'] == 1 and lap['valid']
+    assert out[2] == 'debounced' and out[3] == 'duplicate'
+    l = tr.laps[0]
+    assert l['order'] == ['A', 'B', 'C'] and l['duplicates'] == 1 and l['valid']
 
 
 def test_missing_checkpoint_invalidates_lap():
-    tr, _ = run([('START', 0), ('A', 3), ('C', 9), ('START', 12)])
-    lap = tr.laps[0]
-    assert not lap['valid'] and lap['missing'] == ['B']
-    assert lap['out_of_order'] == ['C reached before B']
+    tr, _ = run([('START', 0), ('A', 3), ('C', 9), ('GOAL', 12)])
+    l = tr.laps[0]
+    assert not l['valid'] and l['missing'] == ['B'] and l['out_of_order'] == ['C reached before B']
 
 
 def test_out_of_order_flagged():
-    tr, out = run([('START', 0), ('B', 3), ('A', 6), ('C', 9), ('START', 12)])
+    tr, out = run([('START', 0), ('B', 3), ('A', 6), ('C', 9), ('GOAL', 12)])
     assert out[1] == 'out_of_order'
-    lap = tr.laps[0]
-    assert not lap['valid'] and lap['missing'] == [] and lap['order'] == ['B', 'A', 'C']
+    l = tr.laps[0]
+    assert not l['valid'] and l['missing'] == [] and l['order'] == ['B', 'A', 'C']
+
+
+def test_missed_goal_closed_by_next_start():
+    tr, out = run([('START', 0), ('A', 3), ('B', 6), ('C', 9), ('START', 15), ('A', 18)])
+    assert out[4] == 'lap_finished_goal_missed'
+    l = tr.laps[0]
+    assert not l['valid'] and l['missing'] == ['GOAL'] and 'Goal missed' in l['out_of_order']
+    assert tr.current['lap'] == 2 and tr.current['checkpoints'][0]['label'] == 'A'
+
+
+def test_checkpoints_between_goal_and_start_are_ignored():
+    tr, out = run([('START', 0), ('A', 2), ('B', 4), ('C', 6), ('GOAL', 9), ('A', 11), ('START', 13)])
+    assert out[5] == 'before_start' and out[6] == 'lap_started'
+    assert tr.current['checkpoints'] == []
 
 
 def test_start_marker_seen_again_right_after_start_is_ignored():
@@ -54,23 +80,24 @@ def test_start_marker_seen_again_right_after_start_is_ignored():
     assert out[1] == 'too_soon' and tr.laps == []
 
 
-def test_checkpoint_before_start_ignored():
-    tr, out = run([('B', 1), ('START', 2), ('A', 4)])
-    assert out[0] == 'before_start' and out[2] == 'ok'
+def test_checkpoint_or_goal_before_start_ignored():
+    tr, out = run([('B', 1), ('GOAL', 1.5), ('START', 2), ('A', 4)])
+    assert out[:2] == ['before_start', 'before_start'] and out[3] == 'ok'
 
 
 def test_segment_averages_and_live_position_fields():
-    seq = [('START', 0), ('A', 2), ('B', 6), ('C', 9), ('START', 12),
-           ('A', 16), ('B', 20), ('C', 23), ('START', 26), ('A', 28)]
+    seq = lap(0, 2, 4, 3, 3) + lap(14, 4, 4, 3, 3) + [('START', 30), ('A', 32)]
     tr, _ = run(seq)
-    assert tr.segment_averages() == {'START>A': 3.0, 'A>B': 4.0, 'B>C': 3.0, 'C>START': 3.0}
-    st = tr.status(29.5)
-    assert st['current']['last_checkpoint'] == 'A' and st['current']['since_last_s'] == 1.5
-    assert st['segment_avg_s']['A>B'] == 4.0
+    assert tr.segment_averages() == {'START>A': 3.0, 'A>B': 4.0, 'B>C': 3.0, 'C>GOAL': 3.0, 'GOAL>START': 2.0}
+    st = tr.status(33.5)
+    assert st['last_checkpoint'] == 'A' and st['since_last_s'] == 1.5 and st['next_expected'] == 'B'
+    tr2, _ = run(lap(0, 2, 2, 2, 3))
+    st2 = tr2.status(10)
+    assert st2['current'] is None and st2['last_checkpoint'] == 'GOAL' and st2['next_expected'] == 'START'
 
 
 def test_invalid_laps_still_count_toward_three():
-    seq = [('START', 0), ('START', 10), ('START', 20), ('START', 30)]
+    seq = [('START', 0), ('GOAL', 10), ('START', 12), ('GOAL', 22), ('START', 24), ('GOAL', 34)]
     tr, _ = run(seq)
     assert tr.done and len(tr.laps) == 3 and tr.best_valid_lap() is None
     assert tr.results()['valid_laps'] == 0
