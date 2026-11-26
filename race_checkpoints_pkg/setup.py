@@ -29,6 +29,7 @@ setup(
             'make_markers = race_checkpoints_pkg.make_markers:main',
             'aruco_identify_node = race_checkpoints_pkg.aruco_identify_node:main',
             'race_gui_node = race_checkpoints_pkg.race_gui_node:main',
+            'race_demo_node = race_checkpoints_pkg.race_demo_node:main',
         ],
     },
 )

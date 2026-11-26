@@ -36,11 +36,12 @@
   .chip { font-size: 22px; font-weight: 700; padding: 4px 14px; border-radius: 8px; color: #fff; }
   .none { color: var(--muted); }
   svg { width: 100%; height: auto; display: block; }
-  .cp circle { stroke-width: 3; transition: r .2s, fill .2s; }
-  .cp text { font-weight: 700; font-size: 15px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .cp circle { stroke-width: 7; transition: r .2s, fill .2s; }
+  .cp text { font-weight: 700; font-size: 28px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
   .cp.visible circle { animation: pulse 0.8s ease-in-out infinite alternate; }
-  @keyframes pulse { from { r: 17; } to { r: 23; } }
-  #car { transition: transform .4s; }
+  @keyframes pulse { from { r: 26; } to { r: 36; } }
+  #car { transition: transform .35s linear; }
+
   .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
   .stat { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
   .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
@@ -74,14 +75,17 @@
 
   <section>
     <h2>Track</h2>
-    <svg id="track" viewBox="0 0 400 260" role="img" aria-label="Track map with checkpoints">
-      <path id="loop" d="M 110 40 H 290 A 90 90 0 0 1 290 220 H 110 A 90 90 0 0 1 110 40 Z"
-            fill="none" stroke="var(--track)" stroke-width="26" stroke-linejoin="round"/>
-      <path d="M 110 40 H 290 A 90 90 0 0 1 290 220 H 110 A 90 90 0 0 1 110 40 Z"
-            fill="none" stroke="var(--bg)" stroke-width="2" stroke-dasharray="8 10"/>
+    <svg id="track" viewBox="30 120 1110 510" role="img" aria-label="Track map with checkpoints and estimated car position">
+      <path id="loop" fill="none" stroke="var(--track)" stroke-width="70" stroke-linejoin="round"/>
+      <path id="centre" fill="none" stroke="var(--bg)" stroke-width="4" stroke-dasharray="18 22"/>
       <g id="arrows"></g>
       <g id="cps"></g>
+      <g id="car" style="display:none">
+        <rect x="-26" y="-15" width="52" height="30" rx="9" fill="var(--accent)" stroke="var(--panel)" stroke-width="4"/>
+        <path d="M 6 -9 L 20 0 L 6 9 Z" fill="var(--panel)"/>
+      </g>
     </svg>
+    <div id="carnote" class="none" style="font-size:12px;margin-top:4px"></div>
     <div class="stats">
       <div class="stat"><b id="lap">–</b><span>lap</span></div>
       <div class="stat"><b id="elapsed">–</b><span>this lap</span></div>
@@ -109,12 +113,54 @@
 </main>
 <script>
 const COLORS = { START: 'var(--start)', A: 'var(--a)', B: 'var(--b)', C: 'var(--c)', GOAL: 'var(--goal)' };
-// Position of each marker along the loop (0..1, driving direction). Replace once the real track is known.
-const POS = { START: 0.0, A: 0.22, B: 0.45, C: 0.68, GOAL: 0.9 };
+// Track centre line traced from the team's drawing (track sample drawing.png, 1160x660 px),
+// listed in driving order (clockwise) starting at the bottom middle, where Start is.
+const TRACK = [[600, 582], [400, 568], [250, 548], [150, 505], [100, 420], [90, 330], [115, 255], [160, 200],
+  [230, 160], [300, 180], [340, 240], [380, 280], [480, 290], [600, 300], [720, 296], [850, 282], [920, 240],
+  [965, 195], [1010, 180], [1055, 225], [1085, 320], [1095, 430], [1080, 515], [990, 568], [800, 585]];
+// Where each marker sits along the lap (0 = Start, 1 = back at Start). Edit to match the real track.
+const POS = { START: 0.0, A: 0.25, B: 0.5, C: 0.75, GOAL: 0.95 };
+const DEFAULT_LAP_S = 20;   // guess used for the car estimate until a valid lap has been timed
 const pretty = l => l.length > 1 ? l[0] + l.slice(1).toLowerCase() : l;
 const $ = id => document.getElementById(id);
-const loop = $('loop'), L = loop.getTotalLength();
 const ns = 'http://www.w3.org/2000/svg';
+
+// closed Catmull-Rom spline through TRACK -> smooth SVG path
+function smoothPath(pts) {
+  const n = pts.length, P = i => pts[(i + n) % n];
+  let d = `M ${P(0)[0]} ${P(0)[1]}`;
+  for (let i = 0; i < n; i++) {
+    const [p0, p1, p2, p3] = [P(i - 1), P(i), P(i + 1), P(i + 2)];
+    const c1 = [p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6];
+    const c2 = [p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6];
+    d += ` C ${c1[0]} ${c1[1]} ${c2[0]} ${c2[1]} ${p2[0]} ${p2[1]}`;
+  }
+  return d + ' Z';
+}
+const D = smoothPath(TRACK);
+$('loop').setAttribute('d', D); $('centre').setAttribute('d', D);
+const loop = $('loop'), L = loop.getTotalLength();
+function pointAt(f) {
+  const a = loop.getPointAtLength(((f % 1) + 1) % 1 * L), b = loop.getPointAtLength((((f % 1) + 1) % 1 * L + 2) % L);
+  return { x: a.x, y: a.y, ang: Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI };
+}
+
+// Estimated car position (fraction of the lap) from the last checkpoint passed and section times.
+const SEQ = ['START', 'A', 'B', 'C'];
+function carEstimate(r, visible) {
+  if (!r || !r.current) return null;
+  const last = r.current.last_checkpoint;
+  const nextLbl = (r.next_expected === 'FINISH' || r.next_expected === 'START') ? 'START' : r.next_expected;
+  const fa = POS[last] ?? 0;
+  let fb = nextLbl === 'START' ? 1 : (POS[nextLbl] ?? fa);
+  if (fb <= fa) fb += 1;
+  const laps = r.laps.filter(l => l.valid).map(l => l.lap_time_s);
+  const lapGuess = laps.length ? laps.reduce((a, b) => a + b) / laps.length : DEFAULT_LAP_S;
+  const seg = (r.segment_avg_s || {})[`${last}>${nextLbl}`] || lapGuess * (fb - fa);
+  let p = Math.min((r.current.since_last_s + (r.age_s || 0)) / seg, 0.97);
+  if (visible.includes(nextLbl)) p = Math.max(p, 0.9);   // next marker in view: car is close to it
+  return { frac: fa + p * (fb - fa), basis: (r.segment_avg_s || {})[`${last}>${nextLbl}`] ? 'from earlier laps' : `assuming a ${lapGuess.toFixed(0)} s lap` };
+}
 
 function el(tag, attrs, parent) {
   const e = document.createElementNS(ns, tag);
@@ -123,19 +169,19 @@ function el(tag, attrs, parent) {
   return e;
 }
 // direction arrows
-for (const f of [0.11, 0.34, 0.57, 0.79]) {
-  const p = loop.getPointAtLength(f * L), q = loop.getPointAtLength(f * L + 1);
-  const ang = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
-  el('path', { d: 'M -6 -6 L 6 0 L -6 6', fill: 'none', stroke: 'var(--muted)', 'stroke-width': 2.5,
-               transform: `translate(${p.x} ${p.y}) rotate(${ang})` }, $('arrows'));
+for (const f of [0.125, 0.375, 0.625, 0.875]) {
+  const p = pointAt(f);
+  el('path', { d: 'M -12 -12 L 12 0 L -12 12', fill: 'none', stroke: 'var(--muted)', 'stroke-width': 6,
+               'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+               transform: `translate(${p.x} ${p.y}) rotate(${p.ang})` }, $('arrows'));
 }
 const cpEls = {};
 function buildCheckpoints(labels) {
   $('cps').innerHTML = '';
   for (const lbl of labels) {
-    const p = loop.getPointAtLength((POS[lbl] ?? 0) * L);
+    const p = pointAt(POS[lbl] ?? 0);
     const g = el('g', { class: 'cp', transform: `translate(${p.x} ${p.y})` }, $('cps'));
-    const c = el('circle', { r: 17, fill: 'var(--panel)', stroke: COLORS[lbl] || 'var(--muted)' }, g);
+    const c = el('circle', { r: 26, fill: 'var(--panel)', stroke: COLORS[lbl] || 'var(--muted)' }, g);
     const t = el('text', { fill: 'var(--text)' }, g);
     t.textContent = lbl === 'START' ? 'S' : lbl === 'GOAL' ? 'G' : lbl;
     cpEls[lbl] = { g, c, t };
@@ -172,7 +218,25 @@ async function tick() {
     const fill = vis || passed.has(lbl) || (r && r.state !== 'waiting_for_start' && lbl === 'START') || (!r && recent);
     c.setAttribute('fill', fill ? (COLORS[lbl] || 'var(--muted)') : 'var(--panel)');
     t.setAttribute('fill', fill ? '#fff' : 'var(--text)');
-    c.setAttribute('stroke-dasharray', r && r.next_expected === lbl ? '4 3' : '');
+    c.setAttribute('stroke-dasharray', r && r.next_expected === lbl ? '10 7' : '');
+  }
+
+  // estimated car position
+  const est = carEstimate(r, s.visible);
+  const car = $('car');
+  if (est) {
+    const p = pointAt(est.frac);
+    car.style.display = '';
+    car.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${p.ang})`);
+    $('carnote').textContent = `Car position is estimated between markers (${est.basis}).`;
+  } else if (r && r.state === 'finished') {
+    const p = pointAt(0);
+    car.style.display = '';
+    car.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${p.ang})`);
+    $('carnote').textContent = 'Race finished: car stopped at Start/Finish.';
+  } else {
+    car.style.display = 'none';
+    $('carnote').textContent = r ? 'Car appears once it passes Start.' : 'Car position appears while the lap timer is running.';
   }
 
   // stats

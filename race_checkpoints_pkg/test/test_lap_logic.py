@@ -59,6 +59,16 @@ def test_checkpoint_before_start_ignored():
     assert out[0] == 'before_start' and out[2] == 'ok'
 
 
+def test_segment_averages_and_live_position_fields():
+    seq = [('START', 0), ('A', 2), ('B', 6), ('C', 9), ('START', 12),
+           ('A', 16), ('B', 20), ('C', 23), ('START', 26), ('A', 28)]
+    tr, _ = run(seq)
+    assert tr.segment_averages() == {'START>A': 3.0, 'A>B': 4.0, 'B>C': 3.0, 'C>START': 3.0}
+    st = tr.status(29.5)
+    assert st['current']['last_checkpoint'] == 'A' and st['current']['since_last_s'] == 1.5
+    assert st['segment_avg_s']['A>B'] == 4.0
+
+
 def test_invalid_laps_still_count_toward_three():
     seq = [('START', 0), ('START', 10), ('START', 20), ('START', 30)]
     tr, _ = run(seq)

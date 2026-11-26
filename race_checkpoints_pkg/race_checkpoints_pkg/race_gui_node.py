@@ -128,7 +128,7 @@ class RaceGui(Node):
 
     def update_status(self):
         now = time.time()
-        race = self.race if self.race and now - self.race_t < 3.0 else None
+        race = dict(self.race, age_s=round(now - self.race_t, 2)) if self.race and now - self.race_t < 3.0 else None
         with self.shared.lock:
             self.shared.status = {
                 'now': now,

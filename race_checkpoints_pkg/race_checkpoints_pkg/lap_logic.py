@@ -123,17 +123,37 @@ class LapTracker:
         valid = [lap for lap in self.laps if lap['valid']]
         return min(valid, key=lambda lap: lap['lap_time_s']) if valid else None
 
+    def segment_averages(self):
+        """Average time of each section ('START>A', 'A>B', 'B>C', 'C>START') over valid laps.
+        Used by the GUI to estimate where the car is between markers."""
+        sums, counts = {}, {}
+        for lap in self.laps:
+            if not lap['valid']:
+                continue
+            times = [0.0] + [s['split_s'] for s in lap['splits']] + [lap['lap_time_s']]
+            names = [START] + [s['label'] for s in lap['splits']] + [START]
+            for a, b, ta, tb in zip(names, names[1:], times, times[1:]):
+                key = f'{a}>{b}'
+                sums[key] = sums.get(key, 0.0) + (tb - ta)
+                counts[key] = counts.get(key, 0) + 1
+        return {k: round(sums[k] / counts[k], 3) for k in sums}
+
     def status(self, now):
         best = self.best_valid_lap()
         cur = None
         if self.current is not None:
+            cps = self.current['checkpoints']
+            last_t = cps[-1]['t'] if cps else self.current['start_t']
             cur = {
                 'lap': self.current['lap'],
                 'elapsed_s': round(now - self.current['start_t'], 2),
-                'checkpoints': [c['label'] for c in self.current['checkpoints']],
+                'checkpoints': [c['label'] for c in cps],
+                'last_checkpoint': cps[-1]['label'] if cps else START,
+                'since_last_s': round(now - last_t, 2),
                 'flags': self.current['out_of_order'],
             }
         return {
+            'segment_avg_s': self.segment_averages(),
             'state': 'finished' if self.done else ('racing' if self.started else 'waiting_for_start'),
             'laps_done': len(self.laps),
             'laps_target': self.laps_target,
