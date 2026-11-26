@@ -5,7 +5,7 @@ import sys
 import cv2
 import numpy as np
 
-MARKERS = [(0, 'START'), (1, 'A'), (2, 'B'), (3, 'C'), (4, 'FINISH')]
+MARKERS = [(0, 'START'), (1, 'A'), (2, 'B'), (3, 'C'), (4, 'GOAL')]
 
 
 def main():

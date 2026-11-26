@@ -42,7 +42,7 @@ class CheckpointDetector(Node):
             ('image_topic', '/camera/color/image_raw'),
             ('aruco_dict', 'DICT_4X4_50'),
             ('marker_ids', [0, 1, 2, 3, 4]),
-            ('marker_labels', ['START', 'A', 'B', 'C', 'FINISH']),
+            ('marker_labels', ['START', 'A', 'B', 'C', 'GOAL']),
             ('process_hz', 10.0),
             ('process_width', 640),
             ('min_area_frac', 0.002),   # marker area / image area; raise to only trigger when close

@@ -34,8 +34,8 @@ class ArucoIdentify(Node):
         self.declare_parameters('', [
             ('image_topic', '/camera/color/image_raw'),
             ('marker_ids', [0, 1, 2, 3, 4]),
-            ('marker_labels', ['START', 'A', 'B', 'C', 'FINISH']),
-            ('dictionaries', DICTS),
+            ('marker_labels', ['START', 'A', 'B', 'C', 'GOAL']),
+            ('dictionaries', ['DICT_4X4_50']),   # use DICTS to search all common ones
             ('process_hz', 5.0),
             ('repeat_s', 2.0),
         ])
@@ -82,9 +82,11 @@ class ArucoIdentify(Node):
                 if now - self.last_print.get(key, 0) < self.repeat_s:
                     continue
                 self.last_print[key] = now
-                area = cv2.contourArea(c.reshape(-1, 2)) / float(w * h)
-                label = self.labels.get(i, 'not mapped')
-                self.get_logger().info(f'>>> {label:<10} id {i}   dict {name}   size {area:.3f} of frame')
+                label = self.labels.get(i)
+                if label is None:
+                    self.get_logger().warn(f'Unknown marker (id {i}, {name})')
+                else:
+                    self.get_logger().info(f'>>> {label.title() if len(label) > 1 else label}')
 
 
 def main(args=None):

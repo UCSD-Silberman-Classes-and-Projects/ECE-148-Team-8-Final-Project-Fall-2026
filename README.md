@@ -5,8 +5,8 @@ checks the checkpoint order and records lap times.
 
 ## Must-haves
 
-- Recognizes the Start and Finish markers and checkpoints A, B and C (ArUco markers).
-- Checks the order Start → A → B → C → Finish. Repeat sightings are not counted twice, and missing or out-of-order checkpoints are flagged.
+- Recognizes the Start and Goal markers and checkpoints A, B and C (ArUco markers).
+- Checks the order Start → A → B → C → Goal. Repeat sightings are not counted twice, and missing or out-of-order checkpoints are flagged.
 - Records lap times, the time at each checkpoint, the lap count, and whether each lap was valid.
 - Stops the car automatically after 3 completed circuits and saves the results as JSON and CSV.
 
@@ -20,7 +20,7 @@ ArUco dictionary `DICT_4X4_50`. Printable PNGs are in [`markers/`](markers/) (pr
 | 1  | A      |
 | 2  | B      |
 | 3  | C      |
-| 4  | FINISH |
+| 4  | GOAL   |
 
 The mapping is set in `race_checkpoints_pkg/config/race.yaml` (`marker_ids` / `marker_labels`).
 
@@ -58,7 +58,7 @@ ros2 launch race_checkpoints_pkg identify.launch.py
 Hold markers up to the camera. Each one prints a line like:
 
 ```
->>> A          id 1   dict DICT_4X4_50   size 0.031 of frame
+>>> A
 ```
 
 Every 5 s it also prints `(camera OK, N frames checked)`. Stop it with Ctrl+C.
