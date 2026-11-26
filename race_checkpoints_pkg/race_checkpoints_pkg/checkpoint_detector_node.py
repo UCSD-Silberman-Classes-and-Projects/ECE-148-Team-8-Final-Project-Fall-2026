@@ -16,7 +16,10 @@ import rclpy
 from cv_bridge import CvBridge
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, ReliabilityPolicy
+
+# Camera frames are ~3 MB: best-effort QoS drops ~90% of them (lost DDS fragments). Use reliable.
+CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
@@ -76,7 +79,7 @@ class CheckpointDetector(Node):
 
         self.pub = self.create_publisher(String, '/race/checkpoint', 10)
         self.debug_pub = self.create_publisher(Image, '/race/debug_image', 1)
-        self.create_subscription(Image, gp('image_topic'), self.on_image, qos_profile_sensor_data)
+        self.create_subscription(Image, gp('image_topic'), self.on_image, CAMERA_QOS)
         self.create_subscription(String, '/race/status', self.on_status, 10)
         self.get_logger().info(f'Watching {gp("image_topic")} for markers {self.labels}')
 

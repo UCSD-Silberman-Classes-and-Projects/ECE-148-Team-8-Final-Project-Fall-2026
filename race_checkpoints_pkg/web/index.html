@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team 8 Race Monitor</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --text: #1b1d22; --muted: #6a707c; --line: #dfe2e7;
+    --track: #c9cdd4; --accent: #2f6fde; --ok: #1f9d55; --bad: #d64541; --warn: #c98a00;
+    --start: #ffb020; --a: #3c9cff; --b: #2fbf71; --c: #d55fe0; --goal: #ff5a5a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1115; --panel: #171a20; --text: #e8eaee; --muted: #9097a3; --line: #2a2f38;
+      --track: #3a404b; --accent: #5b8ff0;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+           padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 17px; margin: 0; margin-right: auto; }
+  .pill { padding: 3px 10px; border-radius: 999px; font-size: 13px; background: var(--bg);
+          border: 1px solid var(--line); white-space: nowrap; }
+  .pill.ok { color: var(--ok); border-color: var(--ok); }
+  .pill.bad { color: var(--bad); border-color: var(--bad); }
+  main { display: grid; gap: 16px; padding: 16px; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+         max-width: 1400px; margin: 0 auto; }
+  @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+  #cam { width: 100%; border-radius: 6px; background: #000; display: block; aspect-ratio: 16 / 10; object-fit: contain; }
+  #now { display: flex; gap: 8px; flex-wrap: wrap; min-height: 44px; align-items: center; margin-top: 12px; }
+  .chip { font-size: 22px; font-weight: 700; padding: 4px 14px; border-radius: 8px; color: #fff; }
+  .none { color: var(--muted); }
+  svg { width: 100%; height: auto; display: block; }
+  .cp circle { stroke-width: 3; transition: r .2s, fill .2s; }
+  .cp text { font-weight: 700; font-size: 15px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .cp.visible circle { animation: pulse 0.8s ease-in-out infinite alternate; }
+  @keyframes pulse { from { r: 17; } to { r: 23; } }
+  #car { transition: transform .4s; }
+  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
+  .stat { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat span { font-size: 12px; color: var(--muted); }
+  #flags { margin-top: 10px; color: var(--bad); font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  tr.best td { font-weight: 700; }
+  .valid { color: var(--ok); } .invalid { color: var(--bad); }
+  #log { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
+  #log li { display: flex; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  #log time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .wide { grid-column: 1 / -1; }
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 860px) { .two { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Team 8 Race Monitor</h1>
+  <span class="pill" id="mode">connecting…</span>
+  <span class="pill" id="camstat">camera</span>
+</header>
+<main>
+  <section>
+    <h2>Camera</h2>
+    <img id="cam" src="/stream.mjpg" alt="Live camera view from the car">
+    <div id="now"><span class="none">No marker in view</span></div>
+  </section>
+
+  <section>
+    <h2>Track</h2>
+    <svg id="track" viewBox="0 0 400 260" role="img" aria-label="Track map with checkpoints">
+      <path id="loop" d="M 110 40 H 290 A 90 90 0 0 1 290 220 H 110 A 90 90 0 0 1 110 40 Z"
+            fill="none" stroke="var(--track)" stroke-width="26" stroke-linejoin="round"/>
+      <path d="M 110 40 H 290 A 90 90 0 0 1 290 220 H 110 A 90 90 0 0 1 110 40 Z"
+            fill="none" stroke="var(--bg)" stroke-width="2" stroke-dasharray="8 10"/>
+      <g id="arrows"></g>
+      <g id="cps"></g>
+    </svg>
+    <div class="stats">
+      <div class="stat"><b id="lap">–</b><span>lap</span></div>
+      <div class="stat"><b id="elapsed">–</b><span>this lap</span></div>
+      <div class="stat"><b id="best">–</b><span>best valid lap</span></div>
+    </div>
+    <div class="stats" style="grid-template-columns: minmax(0,1fr)">
+      <div class="stat"><b id="next">–</b><span>next checkpoint</span></div>
+    </div>
+    <div id="flags"></div>
+  </section>
+
+  <section class="wide two" style="padding:0;border:0;background:none">
+    <section>
+      <h2>Laps</h2>
+      <table>
+        <thead><tr><th>Lap</th><th>Time</th><th>Result</th><th>Notes</th></tr></thead>
+        <tbody id="laps"><tr><td colspan="4" class="none">No laps yet. Start the lap timer (race.launch.py) to record laps.</td></tr></tbody>
+      </table>
+    </section>
+    <section>
+      <h2>Detections</h2>
+      <ul id="log"><li class="none">Nothing seen yet</li></ul>
+    </section>
+  </section>
+</main>
+<script>
+const COLORS = { START: 'var(--start)', A: 'var(--a)', B: 'var(--b)', C: 'var(--c)', GOAL: 'var(--goal)' };
+// Position of each marker along the loop (0..1, driving direction). Replace once the real track is known.
+const POS = { START: 0.0, A: 0.22, B: 0.45, C: 0.68, GOAL: 0.9 };
+const pretty = l => l.length > 1 ? l[0] + l.slice(1).toLowerCase() : l;
+const $ = id => document.getElementById(id);
+const loop = $('loop'), L = loop.getTotalLength();
+const ns = 'http://www.w3.org/2000/svg';
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(ns, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+// direction arrows
+for (const f of [0.11, 0.34, 0.57, 0.79]) {
+  const p = loop.getPointAtLength(f * L), q = loop.getPointAtLength(f * L + 1);
+  const ang = Math.atan2(q.y - p.y, q.x - p.x) * 180 / Math.PI;
+  el('path', { d: 'M -6 -6 L 6 0 L -6 6', fill: 'none', stroke: 'var(--muted)', 'stroke-width': 2.5,
+               transform: `translate(${p.x} ${p.y}) rotate(${ang})` }, $('arrows'));
+}
+const cpEls = {};
+function buildCheckpoints(labels) {
+  $('cps').innerHTML = '';
+  for (const lbl of labels) {
+    const p = loop.getPointAtLength((POS[lbl] ?? 0) * L);
+    const g = el('g', { class: 'cp', transform: `translate(${p.x} ${p.y})` }, $('cps'));
+    const c = el('circle', { r: 17, fill: 'var(--panel)', stroke: COLORS[lbl] || 'var(--muted)' }, g);
+    const t = el('text', { fill: 'var(--text)' }, g);
+    t.textContent = lbl === 'START' ? 'S' : lbl === 'GOAL' ? 'G' : lbl;
+    cpEls[lbl] = { g, c, t };
+  }
+}
+let built = false;
+const fmt = s => s == null ? '–' : (s >= 60 ? Math.floor(s / 60) + ':' + (s % 60).toFixed(2).padStart(5, '0') : s.toFixed(2) + ' s');
+const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour12: false });
+
+async function tick() {
+  let s;
+  try { s = await (await fetch('/status.json', { cache: 'no-store' })).json(); }
+  catch { $('mode').textContent = 'car not reachable'; $('mode').className = 'pill bad'; return; }
+  if (!built && s.labels) { buildCheckpoints(s.labels); built = true; }
+
+  $('camstat').textContent = s.camera_ok ? `camera ${s.fps} fps` : 'no camera images';
+  $('camstat').className = 'pill ' + (s.camera_ok ? 'ok' : 'bad');
+  const r = s.race;
+  $('mode').textContent = r ? ({ waiting_for_start: 'waiting for Start', racing: 'racing', finished: 'race finished' }[r.state] || r.state) : 'identify mode';
+  $('mode').className = 'pill' + (r && r.state === 'finished' ? ' ok' : '');
+
+  // now-visible chips
+  $('now').innerHTML = s.visible.length ? s.visible.map(l =>
+    `<span class="chip" style="background:${COLORS[l] || 'var(--muted)'}">${pretty(l)}</span>`).join('')
+    : '<span class="none">No marker in view</span>';
+
+  // checkpoint styling
+  const passed = new Set(r && r.current ? r.current.checkpoints : []);
+  for (const lbl in cpEls) {
+    const { g, c, t } = cpEls[lbl];
+    const vis = s.visible.includes(lbl);
+    const recent = s.last_seen[lbl] && s.now - s.last_seen[lbl] < 8;
+    g.classList.toggle('visible', vis);
+    const fill = vis || passed.has(lbl) || (r && r.state !== 'waiting_for_start' && lbl === 'START') || (!r && recent);
+    c.setAttribute('fill', fill ? (COLORS[lbl] || 'var(--muted)') : 'var(--panel)');
+    t.setAttribute('fill', fill ? '#fff' : 'var(--text)');
+    c.setAttribute('stroke-dasharray', r && r.next_expected === lbl ? '4 3' : '');
+  }
+
+  // stats
+  if (r) {
+    $('lap').textContent = r.current ? `${r.current.lap} / ${r.laps_target}` : `${r.laps_done} / ${r.laps_target}`;
+    $('elapsed').textContent = r.current ? fmt(r.current.elapsed_s) : '–';
+    $('best').textContent = r.best_valid_lap ? `${fmt(r.best_valid_lap.lap_time_s)} (L${r.best_valid_lap.lap})` : '–';
+    $('next').textContent = r.next_expected ? pretty(r.next_expected) : 'done';
+    $('flags').textContent = (r.current && r.current.flags.length) ? '⚠ ' + r.current.flags.join(' · ') : '';
+    if (r.laps.length) {
+      const bestLap = r.best_valid_lap ? r.best_valid_lap.lap : null;
+      $('laps').innerHTML = r.laps.map(l => `<tr class="${l.lap === bestLap ? 'best' : ''}">
+        <td>${l.lap}${l.lap === bestLap ? ' ★' : ''}</td><td>${fmt(l.lap_time_s)}</td>
+        <td class="${l.valid ? 'valid' : 'invalid'}">${l.valid ? 'valid' : 'invalid'}</td>
+        <td>${[...(l.missing.length ? ['missing ' + l.missing.map(pretty).join(', ')] : []), ...l.out_of_order].join('; ') || ''}</td></tr>`).join('');
+    }
+  } else {
+    $('lap').textContent = '–'; $('elapsed').textContent = '–'; $('best').textContent = '–';
+    $('next').textContent = 'lap timer not running'; $('flags').textContent = '';
+  }
+
+  // log
+  $('log').innerHTML = s.log.length ? s.log.map(e =>
+    `<li><time>${clock(e.t)}</time><b style="color:${COLORS[e.label] || 'inherit'}">${pretty(e.label)}</b></li>`).join('')
+    : '<li class="none">Nothing seen yet</li>';
+}
+setInterval(tick, 300);
+tick();
+// reconnect the stream if it drops
+$('cam').onerror = () => setTimeout(() => { $('cam').src = '/stream.mjpg?' + Date.now(); }, 1500);
+</script>
+</body>
+</html>

@@ -16,4 +16,5 @@ def generate_launch_description():
                                  launch_arguments={'topic_name': '/camera/color/image_raw'}.items()),
         Node(package='race_checkpoints_pkg', executable='aruco_identify_node', output='screen',
              emulate_tty=True),
+        Node(package='race_checkpoints_pkg', executable='race_gui_node', output='screen', emulate_tty=True),
     ])

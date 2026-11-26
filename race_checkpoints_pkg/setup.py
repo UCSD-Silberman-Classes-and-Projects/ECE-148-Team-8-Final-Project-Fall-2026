@@ -14,6 +14,7 @@ setup(
         ('share/' + package_name, ['package.xml']),
         (os.path.join('share', package_name, 'launch'), glob('launch/*.launch.py')),
         (os.path.join('share', package_name, 'config'), glob('config/*.yaml')),
+        (os.path.join('share', package_name, 'web'), glob('web/*')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -27,6 +28,7 @@ setup(
             'lap_manager_node = race_checkpoints_pkg.lap_manager_node:main',
             'make_markers = race_checkpoints_pkg.make_markers:main',
             'aruco_identify_node = race_checkpoints_pkg.aruco_identify_node:main',
+            'race_gui_node = race_checkpoints_pkg.race_gui_node:main',
         ],
     },
 )

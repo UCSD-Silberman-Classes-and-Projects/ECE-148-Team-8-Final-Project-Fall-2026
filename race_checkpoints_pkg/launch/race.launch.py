@@ -24,4 +24,5 @@ def generate_launch_description():
              parameters=[race_cfg]),
         Node(package='race_checkpoints_pkg', executable='lap_manager_node', output='screen',
              parameters=[race_cfg]),
+        Node(package='race_checkpoints_pkg', executable='race_gui_node', output='screen'),
     ])

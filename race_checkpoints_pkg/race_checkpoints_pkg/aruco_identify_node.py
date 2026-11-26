@@ -11,7 +11,10 @@ import rclpy
 from cv_bridge import CvBridge
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, ReliabilityPolicy
+
+# Camera frames are ~3 MB: best-effort QoS drops ~90% of them (lost DDS fragments). Use reliable.
+CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
 from sensor_msgs.msg import Image
 
 DICTS = ['DICT_4X4_50', 'DICT_5X5_50', 'DICT_6X6_250', 'DICT_7X7_50', 'DICT_ARUCO_ORIGINAL',
@@ -49,7 +52,7 @@ class ArucoIdentify(Node):
         self.last_print = {}
         self.frames = 0
         self.got_image = False
-        self.create_subscription(Image, gp('image_topic'), self.on_image, qos_profile_sensor_data)
+        self.create_subscription(Image, gp('image_topic'), self.on_image, CAMERA_QOS)
         self.create_timer(5.0, self.heartbeat)
         self.get_logger().info(f'Show markers to the camera. Labels: {self.labels}')
 
