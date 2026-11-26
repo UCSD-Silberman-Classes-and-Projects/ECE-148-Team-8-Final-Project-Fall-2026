@@ -17,25 +17,15 @@ from cv_bridge import CvBridge
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
-
-# Camera frames are ~3 MB: best-effort QoS drops ~90% of them (lost DDS fragments). Use reliable.
-CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
+from race_checkpoints_pkg.aruco_util import make_aruco  # noqa: F401 (re-exported for older imports)
+
+# Camera frames are ~3 MB: best-effort QoS drops ~90% of them (lost DDS fragments). Use reliable.
+CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
+
 NODE_NAME = 'checkpoint_detector_node'
-
-
-def make_aruco(dict_name):
-    """Works with both the old (<4.7) and new OpenCV ArUco APIs."""
-    aruco = cv2.aruco
-    dict_id = getattr(aruco, dict_name)
-    if hasattr(aruco, 'ArucoDetector'):
-        detector = aruco.ArucoDetector(aruco.getPredefinedDictionary(dict_id), aruco.DetectorParameters())
-        return lambda gray: detector.detectMarkers(gray)[:2]
-    dictionary = aruco.Dictionary_get(dict_id)
-    params = aruco.DetectorParameters_create()
-    return lambda gray: aruco.detectMarkers(gray, dictionary, parameters=params)[:2]
 
 
 class CheckpointDetector(Node):

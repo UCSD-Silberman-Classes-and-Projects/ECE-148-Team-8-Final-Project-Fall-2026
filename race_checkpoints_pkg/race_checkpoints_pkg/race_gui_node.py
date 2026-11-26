@@ -24,7 +24,7 @@ CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
-from race_checkpoints_pkg.checkpoint_detector_node import make_aruco
+from race_checkpoints_pkg.aruco_util import make_aruco
 
 COLORS = {'START': (80, 200, 255), 'A': (255, 170, 60), 'B': (120, 220, 120),
           'C': (230, 120, 230), 'GOAL': (80, 80, 255)}

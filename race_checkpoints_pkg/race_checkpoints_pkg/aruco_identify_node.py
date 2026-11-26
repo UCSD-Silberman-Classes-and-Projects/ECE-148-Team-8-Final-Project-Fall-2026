@@ -12,23 +12,15 @@ from cv_bridge import CvBridge
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
+from sensor_msgs.msg import Image
+
+from race_checkpoints_pkg.aruco_util import make_aruco as make_detector
 
 # Camera frames are ~3 MB: best-effort QoS drops ~90% of them (lost DDS fragments). Use reliable.
 CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
-from sensor_msgs.msg import Image
 
 DICTS = ['DICT_4X4_50', 'DICT_5X5_50', 'DICT_6X6_250', 'DICT_7X7_50', 'DICT_ARUCO_ORIGINAL',
          'DICT_APRILTAG_36h11']
-
-
-def make_detector(dict_name):
-    aruco = cv2.aruco
-    dict_id = getattr(aruco, dict_name)
-    if hasattr(aruco, 'ArucoDetector'):
-        det = aruco.ArucoDetector(aruco.getPredefinedDictionary(dict_id), aruco.DetectorParameters())
-        return lambda g: det.detectMarkers(g)[:2]
-    d, p = aruco.Dictionary_get(dict_id), aruco.DetectorParameters_create()
-    return lambda g: aruco.detectMarkers(g, d, parameters=p)[:2]
 
 
 class ArucoIdentify(Node):
