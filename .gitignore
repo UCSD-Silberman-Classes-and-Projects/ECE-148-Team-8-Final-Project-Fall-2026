@@ -3,6 +3,3 @@ __pycache__/
 build/
 install/
 log/
-videos/
-*.mp4
-*.pt
