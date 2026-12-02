@@ -103,6 +103,21 @@ def test_invalid_laps_still_count_toward_three():
     assert tr.results()['valid_laps'] == 0
 
 
+def test_start_goal_only_laps_are_valid():
+    tr, out = run([('START', 0), ('GOAL', 9), ('START', 12), ('GOAL', 21)], laps_target=2, min_lap_s=3, sequence=[])
+    assert out[-1] == 'race_finished' and [lap['valid'] for lap in tr.laps] == [True, True]
+    assert tr.status(22)['sequence'] == []
+
+
+def test_checkpoints_switched_off_mid_race():
+    tr = LapTracker(laps_target=1, min_lap_s=3)
+    tr.on_marker('START', 0)
+    assert tr.next_expected() == 'A'
+    tr.sequence = []                    # GUI: Use checkpoint A/B/C all off
+    assert tr.next_expected() == 'GOAL'
+    assert tr.on_marker('GOAL', 9) == 'race_finished' and tr.laps[0]['valid']
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

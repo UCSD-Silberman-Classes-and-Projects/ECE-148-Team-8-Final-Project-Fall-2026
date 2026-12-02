@@ -30,6 +30,7 @@ SETTINGS_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                           durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 NODE_NAME = 'lap_manager_node'
+ALL_CHECKPOINTS = ['A', 'B', 'C']
 
 
 class LapManager(Node):
@@ -45,16 +46,20 @@ class LapManager(Node):
             ('output_cmd_topic', '/cmd_vel'),
             ('wait_for_start', True),   # hold zero throttle until the Start marker is seen
             ('laps_override', 0),       # launch laps:=N; 0 = use the GUI's saved lap count / race.yaml
+            ('checkpoints', ['A', 'B', 'C']),   # checkpoints a lap needs between START and GOAL
         ])
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         # race.yaml values: what applies when a setting was never saved in the GUI (or after a reset)
         self.base = {'laps_target': int(gp('laps_target')), 'cooldown_s': float(gp('cooldown_s')),
                      'min_lap_s': float(gp('min_lap_s')), 'wait_for_start': bool(gp('wait_for_start'))}
+        cps = [str(c).upper() for c in gp('checkpoints')]
+        self.base.update({f'use_{c.lower()}': c in cps for c in ALL_CHECKPOINTS})
         self.laps_override = int(gp('laps_override'))
         if self.laps_override > 0:
             self.base['laps_target'] = self.laps_override
         self.started_wall = time.time()
-        self.tracker = LapTracker(self.base['laps_target'], self.base['cooldown_s'], self.base['min_lap_s'])
+        self.tracker = LapTracker(self.base['laps_target'], self.base['cooldown_s'], self.base['min_lap_s'],
+                                  sequence=self.sequence_from(self.base))
         self.zero_throttle = float(gp('zero_throttle'))
         self.results_dir = gp('results_dir')
         self.wait_for_start = self.base['wait_for_start']
@@ -69,15 +74,22 @@ class LapManager(Node):
         self.create_subscription(String, SETTINGS_TOPIC, self.on_settings, SETTINGS_QOS)
         self.create_timer(0.5, self.publish_status)
         self.create_timer(0.05, self.hold_stop)
-        self.get_logger().info(f'Lap manager ready: {self.tracker.laps_target} lap(s) of START -> A -> B -> C -> GOAL'
+        self.get_logger().info(f'Lap manager ready: {self.tracker.laps_target} lap(s) of '
+                               + ' -> '.join(['START'] + self.tracker.sequence + ['GOAL'])
                                + (', holding throttle until START' if self.wait_for_start else ''))
 
     def now(self):
         return time.monotonic()
 
+    @staticmethod
+    def sequence_from(cfg):
+        return [c for c in ALL_CHECKPOINTS if cfg[f'use_{c.lower()}']]
+
     def settings(self):
-        return {'laps_target': self.tracker.laps_target, 'cooldown_s': self.tracker.cooldown_s,
-                'min_lap_s': self.tracker.min_lap_s, 'wait_for_start': self.wait_for_start}
+        out = {'laps_target': self.tracker.laps_target, 'cooldown_s': self.tracker.cooldown_s,
+               'min_lap_s': self.tracker.min_lap_s, 'wait_for_start': self.wait_for_start}
+        out.update({f'use_{c.lower()}': c in self.tracker.sequence for c in ALL_CHECKPOINTS})
+        return out
 
     def on_settings(self, msg):
         try:
@@ -95,6 +107,7 @@ class LapManager(Node):
         t = self.tracker
         t.laps_target, t.cooldown_s, t.min_lap_s = int(new['laps_target']), float(new['cooldown_s']), float(new['min_lap_s'])
         self.wait_for_start = bool(new['wait_for_start'])
+        t.sequence = self.sequence_from(new)     # LapTracker reads it on every marker, so this is live
         changes = ', '.join(f'{k} {old[k]} -> {new[k]}' for k in new if new[k] != old[k])
         self.get_logger().info(f'Settings from the GUI applied: {changes}')
         # Lap count lowered to what is already done: end the race now (same as finishing the last lap).
@@ -146,11 +159,11 @@ class LapManager(Node):
                      f'flags={lap["out_of_order"]}')
             self.save_results()
         if outcome == 'race_finished':
+            best = self.tracker.best_valid_lap()
+            best_txt = f'lap {best["lap"]} {best["lap_time_s"]:.2f}s' if best else 'none'
             self.stopped = True
             self.stop_car()
-            best = self.tracker.best_valid_lap()
-            log.info('RACE FINISHED, car stopped. Best valid lap: '
-                     + (f'lap {best["lap"]} {best["lap_time_s"]:.2f}s' if best else 'none'))
+            log.info(f'RACE FINISHED, car stopped. Best valid lap: {best_txt}')
         self.publish_status()
 
     def publish_status(self):

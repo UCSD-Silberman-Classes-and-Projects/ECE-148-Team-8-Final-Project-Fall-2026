@@ -38,7 +38,10 @@ NO_CAMERA = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><re
 
 class Sim:
     BASE = {'laps_target': 3, 'wait_for_start': True, 'cooldown_s': 3.0, 'min_area_frac': 0.002,
-            'confirm_frames': 2}      # stands in for race.yaml
+            'confirm_frames': 2, 'use_a': True, 'use_b': True, 'use_c': True,
+            'curve_bias': -0.5, 'lost_bias': -0.9, 'correction_limit': 0.4, 'correction_right': 0.25,
+            'blue_target_x': 0.8, 'blue_min_x': 0.35, 'blue_s_min': 90, 'blue_v_min': 110, 'roi_top': 0.62,
+            'record_lane': False}   # race.yaml
 
     def __init__(self, store, settings, lap_s, park_s, laps):
         self.store, self.settings, self.lap_s, self.park_s, self.laps = store, settings, lap_s, park_s, laps
@@ -65,6 +68,7 @@ class Sim:
         """Same rules as lap_manager_node.on_settings."""
         cfg, t = self.effective(), self.tracker
         t.laps_target, t.cooldown_s, t.min_lap_s = cfg['laps_target'], cfg['cooldown_s'], cfg['min_lap_s']
+        t.sequence = [c for c in 'ABC' if cfg[f'use_{c.lower()}']]
         if t.started and not t.done and len(t.laps) >= t.laps_target:
             t.done, t.current = True, None
 
@@ -103,7 +107,8 @@ class Sim:
             self.last_seen[lbl] = now
         self.visible_prev = visible
         race = dict(self.tracker.status(now), age_s=0.0,
-                    settings={k: cfg[k] for k in ('laps_target', 'cooldown_s', 'min_lap_s', 'wait_for_start')})
+                    settings={k: cfg[k] for k in ('laps_target', 'cooldown_s', 'min_lap_s', 'wait_for_start',
+                                                  'use_a', 'use_b', 'use_c')})
         with self.lock:
             self.status = {
                 'now': now, 'camera_ok': False, 'fps': 0.0, 'labels': LABELS,
@@ -111,7 +116,9 @@ class Sim:
                 'log': self.log[-15:][::-1], 'race': race, 'layout_version': self.store.version,
                 'settings_version': self.settings.version,
                 'applied': {'lap_manager': race['settings'],
-                            'detector': race_settings.for_node(cfg, 'detector')},
+                            'detector': race_settings.for_node(cfg, 'detector'),
+                            'lane': race_settings.for_node(cfg, 'lane')},
+                'lane_view_ok': False,
             }
 
     def run(self):
@@ -146,7 +153,7 @@ def make_handler(sim, html_path):
                 self._send(200, 'application/json', json.dumps(sim.store.get()).encode())
             elif self.path.startswith('/settings'):
                 self._send(200, 'application/json', json.dumps(race_settings.handle_get(sim.settings)).encode())
-            elif self.path.startswith('/stream.mjpg'):
+            elif self.path.startswith(('/stream.mjpg', '/lane.mjpg')):
                 self._send(200, 'image/svg+xml', NO_CAMERA)
             else:
                 self._send(404, 'text/plain', b'not found')

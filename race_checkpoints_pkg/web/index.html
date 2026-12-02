@@ -137,6 +137,13 @@
   .srow .help { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); }
   .srow .oncar { grid-column: 1 / -1; font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .oncar.ok { color: var(--ok); } .oncar.wait { color: var(--warn); } .oncar.off { color: var(--muted); }
+  .sgroup { margin: 14px 0 2px; font-size: 12px; font-weight: 650; text-transform: uppercase;
+            letter-spacing: .06em; color: var(--muted); }
+  .sgroup:first-child { margin-top: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 4px 12px; }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  #camhelp { margin-top: 8px; }
   #sbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
   #smsg { margin-right: auto; font-size: 13px; font-weight: 500; }
   #smsg.bad { color: var(--bad); } #smsg.ok { color: var(--ok); }
@@ -180,9 +187,9 @@
         </div>
       </div>
       <div class="mapbox" id="mapbox">
-        <svg id="track" viewBox="70 0 830 560" role="img" aria-label="Roundabout track map with checkpoints and estimated car position">
+        <svg id="track" viewBox="60 20 800 520" role="img" aria-label="Roundabout track map with checkpoints and estimated car position">
           <g id="scenery" pointer-events="none"></g>
-          <path id="loop" fill="none" stroke="var(--track)" stroke-width="70"/>
+          <path id="loop" fill="none" stroke="#000" stroke-opacity="0" stroke-width="70"/>
           <g id="arrows"></g>
           <g id="car" style="display:none">
             <rect x="-26" y="-15" width="52" height="30" rx="9" fill="var(--accent)" stroke="var(--panel)" stroke-width="4"/>
@@ -197,8 +204,15 @@
 
     <div class="side">
       <section class="card">
-        <div class="cardhead"><h2>Camera</h2></div>
+        <div class="cardhead"><h2>Camera</h2>
+          <span class="seg" role="group" aria-label="Camera view">
+            <button type="button" id="viewcam" aria-pressed="true">Camera</button>
+            <button type="button" id="viewlane" aria-pressed="false">Lane view</button>
+          </span>
+        </div>
         <img id="cam" src="/stream.mjpg" alt="Live camera view from the car">
+        <div id="camhelp" class="note" hidden>Tinted pixels = tape the lane finder sees (cyan = white, orange = yellow).
+          Green line = where the line should be, red line = the line being followed. Tune it under Race settings → Lane following.</div>
         <div id="now"><span class="none">No marker in view</span></div>
       </section>
       <section class="card">
@@ -230,13 +244,15 @@
 </div>
 <script>
 const COLORS = { START: 'var(--start)', A: 'var(--a)', B: 'var(--b)', C: 'var(--c)', GOAL: 'var(--goal)' };
-// Indoor roundabout (docs/indoor_track.webp), drawn top-down: a ring between an inner and an outer
-// blue line, split into two lanes by white dashes, and a straight road (yellow dashed centre line)
-// joining it on the right. The car drives the OUTER lane COUNTERCLOCKWISE, with the white dashes on
-// its left (that is the line lane following tracks). The loop starts at the junction (right side).
-const RB = { cx: 360, cy: 280, rIn: 110, rDash: 180, rOut: 250 };   // ring centre and radii
+// Indoor roundabout (docs/indoor_track.webp), drawn top-down like a street map: a two-lane ring
+// around a centre island, with two entry roads. Street lines: the ring has white lines (solid edge,
+// dashed lane divider), the entry roads have a yellow centre line, and each entry has a white yield
+// line. Traffic goes round COUNTERCLOCKWISE (US style); the car drives the OUTER lane with the white
+// dashes on its left (the line lane following tracks). The loop starts on the right, between the entries.
+const RB = { cx: 320, cy: 280, rIn: 95, rDash: 162, rOut: 230 };    // ring centre and radii (island, lane divider, edge)
 const LANE_R = (RB.rDash + RB.rOut) / 2;                            // middle of the outer lane = car path
-const ROAD = { x0: 690, x1: 830, flare: 35 };                       // straight road (two lanes) + where it meets the ring (deg)
+const ENTRIES = [-42, 38];             // entry road directions, degrees from the ring centre (0 = right, + = down)
+const ROAD_W = 136, FILLET_R = 55;     // entry road width (two lanes) and the rounded corner where it meets the ring
 function buildTrack() {
   const pts = [], n = 360;
   for (let i = 0; i < n; i++) {                 // counterclockwise on screen = angle decreasing (y points down)
@@ -246,32 +262,49 @@ function buildTrack() {
   return pts;
 }
 function drawScenery() {
-  const g = document.getElementById('scenery'), NS = 'http://www.w3.org/2000/svg', BLUE = '#2f5bd3';
+  const g = document.getElementById('scenery'), NS = 'http://www.w3.org/2000/svg';
   const add = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); g.appendChild(e); return e; };
-  const { cx, cy, rIn, rDash, rOut } = RB, f = ROAD.flare * Math.PI / 180;
-  const top = [cx + rOut * Math.cos(f), cy - rOut * Math.sin(f)], bot = [top[0], cy + rOut * Math.sin(f)];
-  const roadTop = [ROAD.x0, cy - 250], roadBot = [ROAD.x0, cy + 250];
-  const flareTop = `Q ${ROAD.x0 - 20} ${top[1] - 40} ${roadTop[0]} ${roadTop[1]}`;
-  const flareBot = `Q ${ROAD.x0 - 20} ${bot[1] + 40} ${bot[0]} ${bot[1]}`;
-  const surface = { fill: 'var(--track)', 'fill-opacity': 0.5 };
-  // road + the paved area joining it to the ring, then the ring itself
-  add('rect', { x: ROAD.x0, y: 0, width: ROAD.x1 - ROAD.x0, height: 560, ...surface });
-  add('path', { d: `M ${top[0]} ${top[1]} ${flareTop} L ${roadBot[0]} ${roadBot[1]} ${flareBot} A ${rOut} ${rOut} 0 0 0 ${top[0]} ${top[1]} Z`, ...surface });
-  add('path', { d: `M ${cx - rOut} ${cy} a ${rOut} ${rOut} 0 1 0 ${2 * rOut} 0 a ${rOut} ${rOut} 0 1 0 ${-2 * rOut} 0
-                    M ${cx - rIn} ${cy} a ${rIn} ${rIn} 0 1 1 ${2 * rIn} 0 a ${rIn} ${rIn} 0 1 1 ${-2 * rIn} 0`,
-                ...surface, 'fill-rule': 'evenodd' });
-  // tape: blue edges, white lane dashes, yellow road centre line, pale yield line at the entry
-  const tape = { fill: 'none', stroke: BLUE, 'stroke-width': 7, 'stroke-linecap': 'round' };
-  add('circle', { cx, cy, r: rIn, ...tape });
-  add('circle', { cx, cy, r: 5, fill: BLUE });
-  add('path', { d: `M ${top[0]} ${top[1]} A ${rOut} ${rOut} 0 1 0 ${bot[0]} ${bot[1]}`, ...tape });   // outer edge, open at the road
-  add('path', { d: `M ${top[0]} ${top[1]} ${flareTop} L ${ROAD.x0} 0`, ...tape });
-  add('path', { d: `M ${ROAD.x0} 560 L ${roadBot[0]} ${roadBot[1]} ${flareBot}`, ...tape });
-  add('line', { x1: ROAD.x1, y1: 0, x2: ROAD.x1, y2: 560, ...tape });
-  add('circle', { cx, cy, r: rDash, fill: 'none', stroke: '#ffffff', 'stroke-width': 6, 'stroke-dasharray': '16 22' });
-  const mid = (ROAD.x0 + ROAD.x1) / 2;
-  add('line', { x1: mid, y1: 0, x2: mid, y2: 560, stroke: '#e3b505', 'stroke-width': 6, 'stroke-dasharray': '20 22' });
-  add('line', { x1: ROAD.x0, y1: bot[1] + 60, x2: mid, y2: bot[1] + 60, stroke: '#b9d36a', 'stroke-width': 7 });
+  const { cx, cy, rIn, rDash, rOut } = RB, w = ROAD_W / 2, rf = FILLET_R, FAR = 700;
+  const ASPHALT = '#4b5058', WHITE = '#f4f4f4', YELLOW = '#f2c20c', ISLAND = '#7fae6e';
+  const P = (t, side, a) => {            // point t along road a, `side` across it (+ = toward increasing angle)
+    const u = [Math.cos(a), Math.sin(a)], n = [-Math.sin(a), Math.cos(a)];
+    return [cx + t * u[0] + side * n[0], cy + t * u[1] + side * n[1]];
+  };
+  const f = p => `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+  const sweep = (c, a, b) => ((a[0] - c[0]) * (b[1] - c[1]) - (a[1] - c[1]) * (b[0] - c[0])) > 0 ? 1 : 0;
+  // per road: fillet circles tangent to the ring edge and to each road edge
+  const tAlong = Math.sqrt((rOut + rf) ** 2 - (w + rf) ** 2);
+  const roads = ENTRIES.map(d => d * Math.PI / 180).sort((a, b) => a - b).map(a => {
+    const r = { a };
+    for (const sd of [-1, 1]) {
+      const F = P(tAlong, sd * (w + rf), a), k = rOut / Math.hypot(F[0] - cx, F[1] - cy);
+      r[sd] = { F, T: [cx + (F[0] - cx) * k, cy + (F[1] - cy) * k], E: P(tAlong, sd * w, a) };
+    }
+    return r;
+  });
+  // asphalt outline (and the white edge line, which is the same outline without the road ends)
+  let area = '', edge = '';
+  roads.forEach((r, i) => {
+    const next = roads[(i + 1) % roads.length], lo = r[-1], hi = r[1];
+    const ringTo = `A ${rOut} ${rOut} 0 ${(next.a - r.a + 2 * Math.PI) % (2 * Math.PI) > Math.PI ? 1 : 0} 1 ${f(next[-1].T)}`;
+    const into = `M ${f(lo.T)} A ${rf} ${rf} 0 0 ${sweep(lo.F, lo.T, lo.E)} ${f(lo.E)} L ${f(P(FAR, -w, r.a))}`;
+    const outOf = `M ${f(P(FAR, w, r.a))} L ${f(hi.E)} A ${rf} ${rf} 0 0 ${sweep(hi.F, hi.E, hi.T)} ${f(hi.T)} ${ringTo}`;
+    area += (i ? '' : `M ${f(lo.T)} `) + into.replace(/^M \S+ \S+ /, '') + ` L ${f(P(FAR, w, r.a))} `
+          + outOf.replace(/^M \S+ \S+ /, '') + ' ';
+    edge += into + ' ' + outOf + ' ';
+  });
+  add('path', { d: area + 'Z', fill: ASPHALT, stroke: ASPHALT, 'stroke-width': 18, 'stroke-linejoin': 'round' });   // stroke: a margin so the white edge line sits inside the asphalt
+  // centre island with a white curb line, ring lane divider (white dashes), outer edge (solid white)
+  add('circle', { cx, cy, r: rIn, fill: ISLAND, stroke: WHITE, 'stroke-width': 5 });
+  add('circle', { cx, cy, r: rDash, fill: 'none', stroke: WHITE, 'stroke-width': 5, 'stroke-dasharray': '18 16' });
+  add('path', { d: edge, fill: 'none', stroke: WHITE, 'stroke-width': 5 });
+  for (const r of roads) {
+    // yellow centre line from the ring out along the road, and a white yield line across the entering
+    // lane (right-hand traffic coming in = the lower-angle side) where it meets the ring
+    const t0 = tAlong - 4;
+    add('path', { d: `M ${f(P(t0, 0, r.a))} L ${f(P(FAR, 0, r.a))}`, stroke: YELLOW, 'stroke-width': 5, 'stroke-dasharray': '22 18' });
+    add('path', { d: `M ${f(P(t0, -4, r.a))} L ${f(P(t0, -w + 6, r.a))}`, stroke: WHITE, 'stroke-width': 7, 'stroke-dasharray': '9 7' });
+  }
 }
 drawScenery();
 const TRACK = buildTrack();
@@ -341,7 +374,7 @@ function el(tag, attrs, parent) {
 // direction arrows
 for (const f of [0.125, 0.375, 0.625, 0.875]) {
   const p = pointAt(f);
-  el('path', { d: 'M -12 -12 L 12 0 L -12 12', fill: 'none', stroke: 'var(--muted)', 'stroke-width': 6,
+  el('path', { d: 'M -12 -12 L 12 0 L -12 12', fill: 'none', stroke: '#ffffff', 'stroke-opacity': 0.55, 'stroke-width': 6,
                'stroke-linecap': 'round', 'stroke-linejoin': 'round',
                transform: `translate(${p.x} ${p.y}) rotate(${p.ang})` }, $('arrows'));
 }
@@ -545,10 +578,10 @@ document.addEventListener('keydown', e => {
 // ---------------------------------------------------------------- race settings
 // The car's nodes report what they are actually using (status.applied); the form shows that, and
 // each row says whether the car has picked up the saved value.
-let sSpec = null, sSaved = {}, settingsVersion = null, sApplied = { lap_manager: null, detector: null }, sSavedAt = 0;
+let sSpec = null, sSaved = {}, settingsVersion = null, sApplied = {}, sSavedAt = 0;
 const sChanged = new Set();
-function sNode(spec) { return spec.node === 'detector' ? 'detector' : 'lap_manager'; }
-function sAppliedVal(spec) { const a = sApplied[sNode(spec)]; return a && spec.key in a ? a[spec.key] : undefined; }
+const WHO = { lap_manager: 'lap timer', detector: 'marker detector', lane: 'lane detection' };
+function sAppliedVal(spec) { const a = sApplied[spec.node]; return a && spec.key in a ? a[spec.key] : undefined; }
 function sShow(spec, v) {           // stored value -> what the input shows
   if (spec.type === 'bool') return !!v;
   const x = v * (spec.scale || 1);
@@ -565,7 +598,12 @@ function sClearChanged() {
 }
 function sBuild() {
   const box = $('srows'); box.innerHTML = '';
+  let group = null;
   for (const sp of sSpec) {
+    if (sp.group && sp.group !== group) {
+      group = sp.group;
+      const h = document.createElement('h3'); h.className = 'sgroup'; h.textContent = group; box.appendChild(h);
+    }
     const id = 'set_' + sp.key;
     const row = document.createElement('div'); row.className = 'srow'; box.appendChild(row);
     row.innerHTML = `<label for="${id}">${sp.label}</label><span class="ctl"></span>
@@ -602,7 +640,7 @@ function sStatus() {                // per-row "on the car" line; returns how ma
   let waiting = 0;
   for (const sp of sSpec) {
     const c = $('set_' + sp.key + '_c'), a = sAppliedVal(sp);
-    const who = sp.node === 'detector' ? 'marker detector' : 'lap timer';
+    const who = WHO[sp.node] || sp.node;
     const shown = a === undefined ? '' : (sp.type === 'bool' ? (a ? 'on' : 'off') : sShow(sp, a) + (sp.unit ? ' ' + sp.unit : ''));
     if (a === undefined) { c.textContent = `Car: ${who} not running (applies when it starts)`; c.className = 'oncar off'; }
     else if (sp.key in sSaved && !sSame(sp, a, sSaved[sp.key])) {
@@ -689,6 +727,11 @@ async function tick() {
 
   $('camstat').textContent = s.camera_ok ? `camera ${s.fps} fps` : 'no camera';
   $('camstat').className = 'pill ' + (s.camera_ok ? 'ok' : 'bad');
+  if (view === 'lane' && !s.lane_view_ok) {
+    $('camhelp').textContent = 'No lane view: lane detection is not running (start identify.launch.py or race.launch.py).';
+  } else if (view === 'lane') {
+    $('camhelp').textContent = 'Tinted pixels = tape the lane finder sees (cyan = white, orange = yellow). Green line = where the line should be, red line = the line being followed. Tune it under Race settings → Lane following.';
+  }
   $('mode').textContent = r ? ({ waiting_for_start: 'waiting for Start', racing: 'racing', finished: 'race finished' }[r.state] || r.state) : 'identify mode';
   $('mode').className = 'pill' + (r && r.state === 'racing' ? ' live' : r && r.state === 'finished' ? ' ok' : '');
 
@@ -696,6 +739,13 @@ async function tick() {
   $('now').innerHTML = s.visible.length ? s.visible.map(l =>
     `<span class="chip" style="background:${COLORS[l] || 'var(--muted)'}">${pretty(l)}</span>`).join('')
     : '<span class="none">No marker in view</span>';
+
+  // markers the lap timer is not using (Use checkpoint A/B/C off) are hidden on the map and in the list
+  const inUse = r && r.sequence ? new Set([ORDER[0], ...r.sequence, ORDER[ORDER.length - 1]]) : null;
+  for (const lbl in cpEls) {
+    const off = !!inUse && !inUse.has(lbl);
+    cpEls[lbl].g.style.display = off ? 'none' : ''; cpEls[lbl].li.style.display = off ? 'none' : '';
+  }
 
   // checkpoint styling
   const passed = new Set(r && r.current ? r.current.checkpoints : []);
@@ -773,8 +823,20 @@ function drawCar(now) {
 requestAnimationFrame(drawCar);
 setInterval(tick, 300);
 tick();
+// Camera / Lane view switch (lane view = lane_detection_node's picture of what it sees)
+let view = 'cam';
+const STREAM = { cam: '/stream.mjpg', lane: '/lane.mjpg' };
+function setView(v) {
+  view = v;
+  $('viewcam').setAttribute('aria-pressed', v === 'cam'); $('viewlane').setAttribute('aria-pressed', v === 'lane');
+  $('camhelp').hidden = v !== 'lane';
+  $('cam').alt = v === 'lane' ? 'Lane detection view: tape the car sees and the line it follows' : 'Live camera view from the car';
+  $('cam').src = STREAM[v] + '?' + Date.now();
+}
+$('viewcam').onclick = () => setView('cam');
+$('viewlane').onclick = () => setView('lane');
 // reconnect the stream if it drops
-$('cam').onerror = () => setTimeout(() => { $('cam').src = '/stream.mjpg?' + Date.now(); }, 1500);
+$('cam').onerror = () => setTimeout(() => { $('cam').src = STREAM[view] + '?' + Date.now(); }, 1500);
 </script>
 </body>
 </html>

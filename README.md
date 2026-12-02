@@ -43,26 +43,41 @@ OAK-D ──/camera/color/image_raw──┬─> lane_detection_node ─/centroi
 
 ![Indoor roundabout track](docs/indoor_track.webp)
 
-Because of rain the race moved indoors, to a roundabout taped on a wood floor: a ring between an inner and an outer **blue** line, split into two lanes by **white** dashes, with a straight road (yellow dashed centre line) joining it.
+Because of rain the race moved indoors, to a roundabout taped on a wood floor: a ring between an inner and an outer **blue** line, split into two lanes by **white** dashes, with **two entry roads** (yellow dashed centre lines) joining it.
 
-- **The car drives the outer lane, counterclockwise**, with the white dashes on its left. That matches how lane following works: it tracks one line and keeps it at `camera_centerline` (0.23, left of centre) in the image.
+- **The car drives the outer lane, counterclockwise**, with the white dashes on its left and the blue outer edge on its right. It only drives the circle, never the entry roads.
 - Laps are short (roughly 10 s), so `min_lap_s` is now 3 s. Raise **Repeat window** or **Min marker size** in the GUI if a marker counts twice or from too far away.
 - Place the five markers around the ring in order. Then use **Edit markers** in the GUI to put them in the same spots on the map.
-- The GUI map is drawn from this photo (top-down, not to scale). The old outdoor track drawing is `docs/track_drawing.png`.
+- The GUI map shows it top-down like a street map (not to scale): white lines on the ring (solid edge, dashed lane divider), yellow centre lines and white yield lines on the two entries. The old outdoor track drawing is `docs/track_drawing.png`.
 
-### Recalibrate lane following first
+### Circle following (blue edge)
 
-The lane calibration (`ucsd_robocar_lane_detection2_pkg/config/ros_racer_calibration.yaml` in the container, not in this repo) is set for **yellow** lines (hue 10–45, saturation ≥ 20). This track has no yellow on the ring, and the wood floor falls in that range: in the photo, **89 % of the bare floor passes the current filter**, so the car would not follow anything sensible.
+The car only drives the circle: it must never turn off into the two straight entry roads. The white dashes were too sparse to steer from (no line in about half the frames), so this package has its own `lane_detection_node` (used by `race.launch.py` by default) that follows the **continuous blue outer edge tape**, kept at 80 % from the left (the car is in the outer lane, counterclockwise, with the edge on its right):
 
-Track the white dashes instead. They have low saturation and high brightness, which separates them from the wood (median HSV about 18 / 95 / 201) and from the blue tape. Starting values to tune from, with the car's camera on the track (class `calibration_node`):
+- **Fixed ring turn:** the car always steers the ring's left turn (*Ring turn*, steering error −0.5). The blue edge only fine-tunes it: at most 0.4 more left (*Line may add left*) and at most 0.25 less left (*Line may ease the turn by*). Just before each entry the edge bends outward along the entry road, and the straights have blue edges too; without these limits the car follows them off the ring.
+- **Entry gaps:** where the edge is missing (each entry), the car steers a firmer left (*Turn with no line*, −0.9) until it sees the edge again.
+- **Ignored:** blue left of 35 % (the island line), white and yellow tape, and dark blue (jeans: same hue as the tape but brightness below 50; the tape is 140–220).
+- It publishes `/centroid` with the class node's meaning, and the class `lane_guidance_node` steers from it, with the PID slightly changed for the ring in `race.yaml` (`lane_guidance_node`: Kp 0.60, Kd 0.15; class 0.52 / 0.21).
+- **Tune it live in the GUI** under Race settings → *Circle following*. Switch the camera card to **Lane view** to see it: magenta = blue tape, green = where the edge should be, red = the edge being followed, `LIMITED` = the edge wanted more than the limits allow.
+- **Record Lane view** saves that view twice a second on the car (`/home/projects/lane_frames/<time>/`) to look at a run afterwards.
+- Keep people out of the camera's view during a run (legs and bags in front of the car were the biggest problem in early tests).
+- **Old outdoor track** (one yellow centre line): `ros2 launch race_checkpoints_pkg race.launch.py lane:=class` runs the class detector and class steering as before.
 
-| Parameter | Now (yellow) | Start here (white) |
+Tuned on Dec 2 (works, including the entries):
+
+| GUI name | Value | Change it when |
 |---|---|---|
-| `Hue_low` / `Hue_high` | 10 / 45 | 0 / 179 |
-| `Saturation_low` / `Saturation_high` | 20 / 255 | 0 / 45 |
-| `Value_low` / `Value_high` | 60 / 255 | 190 / 255 |
+| Ring turn | −0.5 | circle too big: more negative; too tight: less negative |
+| Turn with no line | −0.9 | goes straight out at an entry: more negative; cuts into the island there: less negative (−0.7 was worse) |
+| Line may ease the turn by | 0.25 | struggles to correct after an entry: raise (0.15 was too little); heads down a straight: lower |
+| Line may add left | 0.4 | drifts outward on the ring: raise |
+| Blue edge position | 80 % | too close to the edge: raise; too far in: lower |
 
-Watch for glare: shiny spots on the floor can also look white. Raise `Value_low`, lower `Saturation_high` or use the `Width_min`/`Width_max` filter. If the car drives clockwise instead, the dashes are on its right, and `camera_centerline` would need to be about 0.77.
+Tune with the car on the track and **motors off**: `identify.launch.py` runs the camera, marker check, Lane view and GUI, without steering or the VESC.
+
+### Using only Start and Goal
+
+Turn off *Use checkpoint A/B/C* (Race settings → Lap timer). A lap is then START → GOAL and still counts as valid; the map hides the unused markers.
 
 ## Startup (quick checklist)
 
@@ -98,7 +113,7 @@ ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{}"
 
 | Launch | What it does | Motors |
 |---|---|---|
-| `identify.launch.py` | prints every marker the camera sees, plus the GUI | off |
+| `identify.launch.py` | prints every marker the camera sees, lane detection (Lane view), GUI | off |
 | `demo.launch.py` | fake 3-lap race to try the GUI (lap 2 skips B) | off (output goes to `/demo/cmd_vel`) |
 
 **GUI on the laptop, no car:** `python -I scripts/gui_test_server.py`, then open `http://localhost:8080`. Runs a simulated race with the real lap logic and layout code (Python standard library only, no ROS).

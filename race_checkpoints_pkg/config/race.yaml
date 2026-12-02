@@ -22,3 +22,35 @@ lap_manager_node:
     input_cmd_topic: /cmd_vel_lane
     output_cmd_topic: /cmd_vel
     wait_for_start: true     # zero throttle until the Start marker is seen
+    checkpoints: [A, B, C]   # needed between START and GOAL (GUI: Use checkpoint A/B/C, live)
+
+# White + yellow lane detection (replaces the class lane_detection_node in race.launch.py).
+# The values marked "live" can be changed in the GUI (Race settings -> Lane following).
+lane_detection_node:
+  ros__parameters:
+    # Circle following on the indoor roundabout: follow the blue outer edge, always turning left.
+    # All "live" values can be changed in the GUI (Race settings -> Circle following). Tuned Dec 2.
+    image_topic: /camera/color/image_raw
+    centroid_topic: /centroid
+    process_hz: 20.0
+    debug_hz: 5.0            # GUI "Lane view" frame rate
+    curve_bias: -0.5         # live: the ring's fixed turn (steering error, <0 = left)
+    lost_bias: -0.9          # live: error while the edge is out of view (gap at each entry)
+    correction_limit: 0.4    # live: the edge may add at most this much more left
+    correction_right: 0.25   # live: ...and take at most this much of the left turn away
+    blue_target_x: 0.80      # live: where the outer edge should sit (fraction of width)
+    blue_min_x: 0.35         # live: blue left of this is ignored (island line)
+    blue_h_low: 98
+    blue_h_high: 118
+    blue_s_min: 90           # live
+    blue_v_min: 110          # live: tape 140-220, jeans < 50
+    roi_top: 0.62            # live: search the image below this
+    record_lane: false       # live: save the Lane view (2/s) to /home/projects/lane_frames
+
+# Class steering (ucsd_robocar_lane_detection2_pkg lane_guidance_node), on top of ros_racer_calibration.yaml.
+# Class values: Kp 0.52, Kd 0.21. Dec 2 ring: a bit more turn, a bit less derivative kick.
+lane_guidance_node:
+  ros__parameters:
+    Kp_steering: 0.60
+    Ki_steering: 0.0
+    Kd_steering: 0.15

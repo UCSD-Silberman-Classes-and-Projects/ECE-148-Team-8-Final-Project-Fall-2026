@@ -16,7 +16,7 @@ class LapTracker:
         self.laps_target = int(laps_target)
         self.cooldown_s = float(cooldown_s)
         self.min_lap_s = float(min_lap_s)
-        self.sequence = list(sequence or SEQUENCE)
+        self.sequence = list(SEQUENCE if sequence is None else sequence)   # [] = Start -> Goal only
         self.started = False
         self.done = False
         self.race_start_t = None
@@ -193,6 +193,7 @@ class LapTracker:
             'laps_done': len(self.laps),
             'laps_target': self.laps_target,
             'next_expected': self.next_expected(),
+            'sequence': list(self.sequence),
             'last_checkpoint': self.last_event[0] if self.last_event else None,
             'since_last_s': round(now - self.last_event[1], 2) if self.last_event else None,
             'segment_avg_s': self.segment_averages(),

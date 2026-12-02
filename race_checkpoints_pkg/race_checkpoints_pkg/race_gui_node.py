@@ -21,7 +21,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 # Camera frames are ~3 MB: best-effort QoS drops ~90% of them (lost DDS fragments). Use reliable.
 CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import String
 
 from race_checkpoints_pkg.aruco_util import make_aruco
@@ -44,6 +44,9 @@ class Shared:
         self.lock = threading.Condition()
         self.jpeg = None
         self.seq = 0
+        self.lane_jpeg = None   # lane_detection_node's debug view (already JPEG)
+        self.lane_seq = 0
+        self.lane_t = 0.0
         self.status = {}
         self.layout = None      # LayoutStore, set by the node
         self.settings = None    # race_settings.SettingsStore, set by the node
@@ -95,13 +98,29 @@ class RaceGui(Node):
         self.settings_pub = self.create_publisher(String, race_settings.SETTINGS_TOPIC, LATCHED_QOS)
         shared.publish_settings = self.publish_settings
         self.detector_settings = None
+        self.lane_settings = None
         self.create_subscription(String, race_settings.DETECTOR_ECHO_TOPIC, self.on_detector_settings, LATCHED_QOS)
+        self.create_subscription(String, race_settings.LANE_ECHO_TOPIC, self.on_lane_settings, LATCHED_QOS)
+        self.create_subscription(CompressedImage, '/lane/debug_image/compressed', self.on_lane_image, 1)
         self.publish_settings()
         self.create_timer(0.25, self.update_status)
 
     def publish_settings(self):
         # rclpy publishers are thread-safe, so the HTTP thread may call this after a save.
         self.settings_pub.publish(String(data=race_settings.message(self.shared.settings.get())))
+
+    def on_lane_settings(self, msg):
+        try:
+            self.lane_settings = json.loads(msg.data)
+        except ValueError:
+            pass
+
+    def on_lane_image(self, msg):
+        with self.shared.lock:
+            self.shared.lane_jpeg = bytes(msg.data)
+            self.shared.lane_seq += 1
+            self.shared.lane_t = time.time()
+            self.shared.lock.notify_all()
 
     def on_detector_settings(self, msg):
         try:
@@ -176,7 +195,8 @@ class RaceGui(Node):
                 'settings_version': self.shared.settings.version,
                 # what the car's nodes are actually using right now (None = node not running)
                 'applied': {'lap_manager': race.get('settings') if race else None,
-                            'detector': self.detector_settings},
+                            'detector': self.detector_settings, 'lane': self.lane_settings},
+                'lane_view_ok': now - self.shared.lane_t < 3.0,
             }
 
 
@@ -205,24 +225,30 @@ def make_handler(shared, html):
             elif self.path.startswith('/settings'):
                 self._send(200, 'application/json', json.dumps(race_settings.handle_get(shared.settings)).encode())
             elif self.path.startswith('/stream.mjpg'):
-                self.send_response(200)
-                self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
-                self.send_header('Cache-Control', 'no-store')
-                self.end_headers()
-                seq = -1
-                try:
-                    while True:
-                        with shared.lock:
-                            shared.lock.wait_for(lambda: shared.seq != seq, timeout=5.0)
-                            if shared.seq == seq:
-                                continue
-                            seq, jpg = shared.seq, shared.jpeg
-                        self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '
-                                         + str(len(jpg)).encode() + b'\r\n\r\n' + jpg + b'\r\n')
-                except (BrokenPipeError, ConnectionResetError, OSError):
-                    pass
+                self._stream('seq', 'jpeg')
+            elif self.path.startswith('/lane.mjpg'):
+                self._stream('lane_seq', 'lane_jpeg')
             else:
                 self._send(404, 'text/plain', b'not found')
+
+        def _stream(self, seq_attr, jpeg_attr):
+            """MJPEG stream of shared.<jpeg_attr>, a new frame whenever shared.<seq_attr> changes."""
+            self.send_response(200)
+            self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            seq = -1
+            try:
+                while True:
+                    with shared.lock:
+                        shared.lock.wait_for(lambda: getattr(shared, seq_attr) != seq, timeout=5.0)
+                        if getattr(shared, seq_attr) == seq or getattr(shared, jpeg_attr) is None:
+                            continue
+                        seq, jpg = getattr(shared, seq_attr), getattr(shared, jpeg_attr)
+                    self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '
+                                     + str(len(jpg)).encode() + b'\r\n\r\n' + jpg + b'\r\n')
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
 
         def do_POST(self):
             if not self.path.startswith(('/layout', '/settings')):
