@@ -4,6 +4,11 @@ Sits between lane following and the motor driver:
     lane_guidance_node --/cmd_vel_lane--> lap_manager_node --/cmd_vel--> VESC
 While racing it forwards lane-following commands unchanged; once the race is finished
 (or on shutdown) it publishes zero throttle and drops further lane commands.
+
+Settings saved in the browser GUI arrive on /race/settings and apply immediately (laps,
+wait-for-start, shortest lap, repeat window). Lowering the lap count to the laps already done
+ends the race and stops the car. A launch `laps:=N` wins over the saved lap count until the
+next save in the GUI.
 """
 import csv
 import json
@@ -14,9 +19,15 @@ from datetime import datetime
 import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from std_msgs.msg import String
 
 from race_checkpoints_pkg.lap_logic import LapTracker
+from race_checkpoints_pkg.race_settings import SETTINGS_TOPIC, for_node, parse_message
+
+# Latched: a node that starts after the GUI still gets the last saved settings.
+SETTINGS_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 NODE_NAME = 'lap_manager_node'
 
@@ -33,12 +44,20 @@ class LapManager(Node):
             ('input_cmd_topic', '/cmd_vel_lane'),
             ('output_cmd_topic', '/cmd_vel'),
             ('wait_for_start', True),   # hold zero throttle until the Start marker is seen
+            ('laps_override', 0),       # launch laps:=N; 0 = use the GUI's saved lap count / race.yaml
         ])
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
-        self.tracker = LapTracker(gp('laps_target'), gp('cooldown_s'), gp('min_lap_s'))
+        # race.yaml values: what applies when a setting was never saved in the GUI (or after a reset)
+        self.base = {'laps_target': int(gp('laps_target')), 'cooldown_s': float(gp('cooldown_s')),
+                     'min_lap_s': float(gp('min_lap_s')), 'wait_for_start': bool(gp('wait_for_start'))}
+        self.laps_override = int(gp('laps_override'))
+        if self.laps_override > 0:
+            self.base['laps_target'] = self.laps_override
+        self.started_wall = time.time()
+        self.tracker = LapTracker(self.base['laps_target'], self.base['cooldown_s'], self.base['min_lap_s'])
         self.zero_throttle = float(gp('zero_throttle'))
         self.results_dir = gp('results_dir')
-        self.wait_for_start = bool(gp('wait_for_start'))
+        self.wait_for_start = self.base['wait_for_start']
         self.stopped = False
         self.saved = False
         self.stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -47,13 +66,47 @@ class LapManager(Node):
         self.status_pub = self.create_publisher(String, '/race/status', 10)
         self.create_subscription(Twist, gp('input_cmd_topic'), self.on_cmd, 10)
         self.create_subscription(String, '/race/checkpoint', self.on_checkpoint, 10)
+        self.create_subscription(String, SETTINGS_TOPIC, self.on_settings, SETTINGS_QOS)
         self.create_timer(0.5, self.publish_status)
         self.create_timer(0.05, self.hold_stop)
-        self.get_logger().info(f'Lap manager ready: {gp("laps_target")} lap(s) of START -> A -> B -> C -> GOAL'
+        self.get_logger().info(f'Lap manager ready: {self.tracker.laps_target} lap(s) of START -> A -> B -> C -> GOAL'
                                + (', holding throttle until START' if self.wait_for_start else ''))
 
     def now(self):
         return time.monotonic()
+
+    def settings(self):
+        return {'laps_target': self.tracker.laps_target, 'cooldown_s': self.tracker.cooldown_s,
+                'min_lap_s': self.tracker.min_lap_s, 'wait_for_start': self.wait_for_start}
+
+    def on_settings(self, msg):
+        try:
+            saved, saved_at = parse_message(msg.data)
+        except (ValueError, AttributeError):
+            self.get_logger().warn('Ignoring a settings message that is not valid JSON')
+            return
+        new = dict(self.base, **for_node(saved, 'lap_manager'))
+        # laps:=N from the launch file beats a lap count saved before this run; a later save wins.
+        if self.laps_override > 0 and (saved_at is None or saved_at < self.started_wall):
+            new['laps_target'] = self.laps_override
+        old = self.settings()
+        if new == old:
+            return
+        t = self.tracker
+        t.laps_target, t.cooldown_s, t.min_lap_s = int(new['laps_target']), float(new['cooldown_s']), float(new['min_lap_s'])
+        self.wait_for_start = bool(new['wait_for_start'])
+        changes = ', '.join(f'{k} {old[k]} -> {new[k]}' for k in new if new[k] != old[k])
+        self.get_logger().info(f'Settings from the GUI applied: {changes}')
+        # Lap count lowered to what is already done: end the race now (same as finishing the last lap).
+        if t.started and not t.done and len(t.laps) >= t.laps_target:
+            t.done, t.current = True, None
+            t.events.append({'t': self.now(), 'label': '-', 'outcome': 'race_finished',
+                             'msg': f'lap count lowered to {t.laps_target} in the GUI'})
+            self.stopped = True
+            self.stop_car()
+            self.save_results()
+            self.get_logger().info(f'RACE FINISHED: lap count lowered to {t.laps_target}, car stopped.')
+        self.publish_status()
 
     def holding(self):
         """True while the car must not drive: before Start (if wait_for_start) or after the race."""
@@ -101,7 +154,9 @@ class LapManager(Node):
         self.publish_status()
 
     def publish_status(self):
-        self.status_pub.publish(String(data=json.dumps(self.tracker.status(self.now()))))
+        status = self.tracker.status(self.now())
+        status['settings'] = self.settings()
+        self.status_pub.publish(String(data=json.dumps(status)))
 
     def save_results(self):
         os.makedirs(self.results_dir, exist_ok=True)

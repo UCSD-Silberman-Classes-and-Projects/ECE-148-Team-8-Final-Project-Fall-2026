@@ -6,111 +6,228 @@
 <title>Team 8 Race Monitor</title>
 <style>
   :root {
-    --bg: #f4f5f7; --panel: #ffffff; --text: #1b1d22; --muted: #6a707c; --line: #dfe2e7;
-    --track: #c9cdd4; --accent: #2f6fde; --ok: #1f9d55; --bad: #d64541; --warn: #c98a00;
-    --start: #ffb020; --a: #3c9cff; --b: #2fbf71; --c: #d55fe0; --goal: #ff5a5a;
+    --bg: #f3f4f6; --panel: #ffffff; --panel2: #f7f8fa; --text: #16181d; --muted: #667085; --line: #e3e6eb;
+    --track: #cdd2da; --accent: #2f6fde; --accent-soft: #e6eefc; --ok: #1a8f4c; --bad: #d23f3a; --warn: #b77900;
+    --start: #f5a10a; --a: #3c9cff; --b: #22b36a; --c: #c957d6; --goal: #f04f4f;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #0f1115; --panel: #171a20; --text: #e8eaee; --muted: #9097a3; --line: #2a2f38;
-      --track: #3a404b; --accent: #5b8ff0;
+      --bg: #0e1014; --panel: #171a21; --panel2: #1d2129; --text: #e9ebef; --muted: #959cab; --line: #2a2f3a;
+      --track: #363c48; --accent: #5b8ff0; --accent-soft: #1f2b44; --shadow: none;
     }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
-           padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 17px; margin: 0; margin-right: auto; }
-  .pill { padding: 3px 10px; border-radius: 999px; font-size: 13px; background: var(--bg);
-          border: 1px solid var(--line); white-space: nowrap; }
-  .pill.ok { color: var(--ok); border-color: var(--ok); }
-  .pill.bad { color: var(--bad); border-color: var(--bad); }
-  main { display: grid; gap: 16px; padding: 16px; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-         max-width: 1400px; margin: 0 auto; }
-  @media (max-width: 860px) { main { grid-template-columns: minmax(0, 1fr); } }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
-  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
-  #cam { width: 100%; border-radius: 6px; background: #000; display: block; aspect-ratio: 16 / 10; object-fit: contain; }
-  #now { display: flex; gap: 8px; flex-wrap: wrap; min-height: 44px; align-items: center; margin-top: 12px; }
-  .chip { font-size: 22px; font-weight: 700; padding: 4px 14px; border-radius: 8px; color: #fff; }
-  .none { color: var(--muted); }
+         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+
+  /* header */
+  header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 20px;
+           background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+  .brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
+  .brand h1 { font-size: 18px; margin: 0; letter-spacing: -.01em; }
+  .brand span { color: var(--muted); font-size: 13px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px;
+          font-size: 13px; font-weight: 500; background: var(--panel2); border: 1px solid var(--line); white-space: nowrap; }
+  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .pill.ok { color: var(--ok); } .pill.ok::before { background: var(--ok); }
+  .pill.bad { color: var(--bad); } .pill.bad::before { background: var(--bad); }
+  .pill.live { color: var(--accent); } .pill.live::before { background: var(--accent); animation: blink 1s infinite alternate; }
+  @keyframes blink { to { opacity: .25; } }
+
+  .wrap { max-width: 1400px; margin: 0 auto; padding: 16px 20px 28px; display: grid; gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
+          box-shadow: var(--shadow); min-width: 0; }
+  .cardhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .cardhead h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted);
+                 margin: 0 auto 0 0; font-weight: 650; }
+  .note { font-size: 12.5px; color: var(--muted); }
+
+  /* race summary */
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; box-shadow: var(--shadow); }
+  .kpi span { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .kpi b { display: block; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  #flags:empty { display: none; }
+  #flags { grid-column: 1 / -1; color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent);
+           border-radius: 8px; padding: 8px 12px; font-size: 14px; }
+  @media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi b { font-size: 22px; } }
+
+  .main { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; }
+  .side { display: grid; gap: 16px; }
+  @media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } }
+
+  /* buttons */
+  button { font: inherit; font-size: 13.5px; font-weight: 500; padding: 6px 14px; border-radius: 8px; cursor: pointer;
+           border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* track map */
+  .mapbox { background: var(--panel2); border-radius: 10px; padding: 6px; position: relative; }
   svg { width: 100%; height: auto; display: block; }
+  #arrows, #car { pointer-events: none; }
   .cp circle { stroke-width: 7; transition: r .2s, fill .2s; }
   .cp text { font-weight: 700; font-size: 28px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
-  .cp.visible circle { animation: pulse 0.8s ease-in-out infinite alternate; }
+  .cp.visible circle:not(.ring) { animation: pulse .8s ease-in-out infinite alternate; }
   @keyframes pulse { from { r: 26; } to { r: 36; } }
-  #car { transition: transform .35s linear; }
+  .cp .ring { fill: none; stroke: var(--accent); stroke-width: 4; stroke-dasharray: 8 6; opacity: 0; }
+  #carnote { margin-top: 8px; }
 
-  .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; }
-  .stat { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
-  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
-  .stat span { font-size: 12px; color: var(--muted); }
-  #flags { margin-top: 10px; color: var(--bad); font-size: 14px; }
+  /* edit mode */
+  .mapbox.editing { outline: 2px dashed var(--accent); outline-offset: 2px; }
+  #track.editing { touch-action: none; cursor: crosshair; }
+  #track.editing .cp { cursor: grab; outline: none; }
+  #track.editing .cp.dragging { cursor: grabbing; }
+  #track.editing .cp.selected .ring { opacity: 1; }
+  #editbar { display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px;
+             background: var(--accent-soft); font-size: 13.5px; }
+  #editbar ul { margin: 4px 0 8px; padding-left: 18px; }
+  #editbar .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  #editmsg { margin-right: auto; font-weight: 500; }
+  #editmsg.bad { color: var(--bad); } #editmsg.ok { color: var(--ok); }
+
+  /* marker list */
+  #mlist { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px;
+           grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  #mlist li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px;
+              background: var(--panel2); border: 1px solid transparent; font-size: 14px; }
+  #mlist li .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  #mlist li .name { font-weight: 600; }
+  #mlist li .pct { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; font-size: 13px; }
+  #mlist li .nudge { display: none; gap: 4px; }
+  #mlist li .nudge button { padding: 0 8px; line-height: 22px; font-size: 15px; }
+  #mlist.editing li { cursor: pointer; }
+  #mlist.editing li .nudge { display: flex; }
+  #mlist.editing li.selected { border-color: var(--accent); background: var(--accent-soft); }
+
+  /* camera */
+  #cam { width: 100%; border-radius: 8px; background: #000; display: block; aspect-ratio: 16 / 10; object-fit: contain; }
+  #now { display: flex; gap: 8px; flex-wrap: wrap; min-height: 40px; align-items: center; margin-top: 10px; }
+  .chip { font-size: 18px; font-weight: 700; padding: 3px 12px; border-radius: 7px; color: #fff; }
+  .none { color: var(--muted); }
+
+  /* tables / log */
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  tbody tr:last-child td { border-bottom: 0; }
   tr.best td { font-weight: 700; }
   .valid { color: var(--ok); } .invalid { color: var(--bad); }
-  #log { list-style: none; margin: 0; padding: 0; max-height: 260px; overflow: auto; }
-  #log li { display: flex; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  #log { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
+  #log li { display: flex; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  #log li:last-child { border-bottom: 0; }
   #log time { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .wide { grid-column: 1 / -1; }
-  .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
-  @media (max-width: 860px) { .two { grid-template-columns: minmax(0, 1fr); } }
+
+  /* race settings */
+  #srows { display: grid; gap: 10px; }
+  .srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center;
+          padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .srow:last-child { border-bottom: 0; }
+  .srow label { font-weight: 600; font-size: 14px; }
+  .srow .ctl { display: flex; align-items: center; gap: 6px; justify-self: end; font-size: 13px; color: var(--muted); }
+  .srow input[type=number] { width: 90px; font: inherit; font-size: 14px; padding: 4px 8px; border-radius: 7px;
+                             border: 1px solid var(--line); background: var(--panel2); color: var(--text);
+                             font-variant-numeric: tabular-nums; }
+  .srow input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+  .srow input.changed { border-color: var(--accent); background: var(--accent-soft); outline: 2px solid var(--accent-soft); }
+  .srow input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .srow .help { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); }
+  .srow .oncar { grid-column: 1 / -1; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .oncar.ok { color: var(--ok); } .oncar.wait { color: var(--warn); } .oncar.off { color: var(--muted); }
+  #sbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  #smsg { margin-right: auto; font-size: 13px; font-weight: 500; }
+  #smsg.bad { color: var(--bad); } #smsg.ok { color: var(--ok); }
 </style>
 </head>
 <body>
 <header>
-  <h1>Team 8 Race Monitor</h1>
+  <div class="brand"><h1>Race Monitor</h1><span>Team 8</span></div>
   <span class="pill" id="mode">connecting…</span>
   <span class="pill" id="camstat">camera</span>
 </header>
-<main>
-  <section>
-    <h2>Camera</h2>
-    <img id="cam" src="/stream.mjpg" alt="Live camera view from the car">
-    <div id="now"><span class="none">No marker in view</span></div>
-  </section>
 
-  <section>
-    <h2>Track</h2>
-    <svg id="track" viewBox="40 155 1110 470" role="img" aria-label="Track map with checkpoints and estimated car position">
-      <path id="loop" fill="none" stroke="var(--track)" stroke-width="70" stroke-linejoin="round"/>
-      <path id="centre" fill="none" stroke="var(--bg)" stroke-width="4" stroke-dasharray="18 22"/>
-      <g id="arrows"></g>
-      <g id="cps"></g>
-      <g id="car" style="display:none">
-        <rect x="-26" y="-15" width="52" height="30" rx="9" fill="var(--accent)" stroke="var(--panel)" stroke-width="4"/>
-        <path d="M 6 -9 L 20 0 L 6 9 Z" fill="var(--panel)"/>
-      </g>
-    </svg>
-    <div id="carnote" class="none" style="font-size:12px;margin-top:4px"></div>
-    <div class="stats">
-      <div class="stat"><b id="lap">–</b><span>lap</span></div>
-      <div class="stat"><b id="elapsed">–</b><span>this lap</span></div>
-      <div class="stat"><b id="best">–</b><span>best valid lap</span></div>
-    </div>
-    <div class="stats" style="grid-template-columns: minmax(0,1fr)">
-      <div class="stat"><b id="next">–</b><span>next checkpoint</span></div>
-    </div>
+<div class="wrap">
+  <div class="kpis" aria-label="Race summary">
+    <div class="kpi"><span>Lap</span><b id="lap">–</b></div>
+    <div class="kpi"><span>This lap</span><b id="elapsed">–</b></div>
+    <div class="kpi"><span>Best valid lap</span><b id="best">–</b></div>
+    <div class="kpi"><span>Next checkpoint</span><b id="next">–</b></div>
     <div id="flags"></div>
-  </section>
+  </div>
 
-  <section class="wide two" style="padding:0;border:0;background:none">
-    <section>
-      <h2>Laps</h2>
-      <table>
-        <thead><tr><th>Lap</th><th>Time</th><th>Result</th><th>Notes</th></tr></thead>
-        <tbody id="laps"><tr><td colspan="4" class="none">No laps yet. Start the lap timer (race.launch.py) to record laps.</td></tr></tbody>
-      </table>
+  <div class="main">
+    <section class="card">
+      <div class="cardhead">
+        <h2>Track</h2>
+        <span id="layoutnote" class="note"></span>
+        <button id="editbtn" type="button">Edit markers</button>
+      </div>
+      <div id="editbar" role="region" aria-label="Marker editor">
+        <b>Move the markers to where they really are on the track.</b>
+        <ul>
+          <li><b>Drag</b> a marker along the track, or <b>click</b> a marker and then click the spot on the track where it goes.</li>
+          <li>For fine steps, use <b>−</b> / <b>+</b> in the list below, or the arrow keys (Shift = bigger steps).</li>
+          <li>Moving <b>S</b> moves where the lap starts. Markers always stay in lap order.</li>
+        </ul>
+        <div class="row">
+          <span id="editmsg" aria-live="polite"></span>
+          <button id="resetbtn" type="button">Reset to default</button>
+          <button id="cancelbtn" type="button">Cancel</button>
+          <button id="savebtn" type="button" class="primary">Save</button>
+        </div>
+      </div>
+      <div class="mapbox" id="mapbox">
+        <svg id="track" viewBox="40 155 1110 470" role="img" aria-label="Track map with checkpoints and estimated car position">
+          <path id="loop" fill="none" stroke="var(--track)" stroke-width="70" stroke-linejoin="round"/>
+          <path id="centre" fill="none" stroke="var(--panel2)" stroke-width="4" stroke-dasharray="18 22" pointer-events="none"/>
+          <g id="arrows"></g>
+          <g id="car" style="display:none">
+            <rect x="-26" y="-15" width="52" height="30" rx="9" fill="var(--accent)" stroke="var(--panel)" stroke-width="4"/>
+            <path d="M 6 -9 L 20 0 L 6 9 Z" fill="var(--panel)"/>
+          </g>
+          <g id="cps"></g>
+        </svg>
+      </div>
+      <div id="carnote" class="note"></div>
+      <ul id="mlist" aria-label="Markers"></ul>
     </section>
-    <section>
-      <h2>Detections</h2>
-      <ul id="log"><li class="none">Nothing seen yet</li></ul>
-    </section>
+
+    <div class="side">
+      <section class="card">
+        <div class="cardhead"><h2>Camera</h2></div>
+        <img id="cam" src="/stream.mjpg" alt="Live camera view from the car">
+        <div id="now"><span class="none">No marker in view</span></div>
+      </section>
+      <section class="card">
+        <div class="cardhead"><h2>Detections</h2></div>
+        <ul id="log"><li class="none">Nothing seen yet</li></ul>
+      </section>
+      <section class="card" aria-labelledby="shead">
+        <div class="cardhead"><h2 id="shead">Race settings</h2><span id="snote" class="note"></span></div>
+        <p class="note" style="margin:0 0 12px">Saved on the car and applied right away, even mid-race. No restart needed.</p>
+        <form id="sform" autocomplete="off" novalidate>
+          <div id="srows"><p class="none">Loading…</p></div>
+          <div id="sbar">
+            <span id="smsg" aria-live="polite"></span>
+            <button id="sreset" type="button">Reset to defaults</button>
+            <button id="ssave" type="submit" class="primary" disabled>Save &amp; apply</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="cardhead"><h2>Laps</h2></div>
+    <table>
+      <thead><tr><th>Lap</th><th>Time</th><th>Result</th><th>Notes</th></tr></thead>
+      <tbody id="laps"><tr><td colspan="4" class="none">No laps yet. Start the lap timer (race.launch.py) to record laps.</td></tr></tbody>
+    </table>
   </section>
-</main>
+</div>
 <script>
 const COLORS = { START: 'var(--start)', A: 'var(--a)', B: 'var(--b)', C: 'var(--c)', GOAL: 'var(--goal)' };
 // Track centre line, based on the team's drawing (docs/track_drawing.png, 1160x660 px): a long bottom
@@ -142,10 +259,18 @@ function buildTrack() {
   return pts;
 }
 const TRACK = buildTrack();
-// Where each marker sits along the lap (0 = Start, 1 = back at Start). Edit to match the real track.
-const POS = { START: 0.0, A: 0.25, B: 0.5, C: 0.75, GOAL: 0.95 };
+// Where each marker sits on the drawn loop (0..1 from the drawing's bottom middle). These are only the
+// defaults: the "Edit markers" button saves the real positions on the car (GET/POST /layout).
+const DEFAULT_POS = { START: 0.0, A: 0.25, B: 0.5, C: 0.75, GOAL: 0.95 };
+let POS = { ...DEFAULT_POS };
+let ORDER = Object.keys(DEFAULT_POS);     // lap order, replaced by the car's marker labels
 const DEFAULT_LAP_S = 20;   // guess used for the car estimate until a valid lap has been timed
+const mod1 = x => ((x % 1) + 1) % 1;
+const startT = () => POS[ORDER[0]] ?? 0;
+const rel = lbl => mod1((POS[lbl] ?? 0) - startT());   // fraction of the lap from Start
+const pct = lbl => lbl === ORDER[0] ? 'start' : `${Math.round(rel(lbl) * 100)}% of lap`;
 const pretty = l => l.length > 1 ? l[0] + l.slice(1).toLowerCase() : l;
+const short = l => l === 'START' ? 'S' : l === 'GOAL' ? 'G' : l;
 const $ = id => document.getElementById(id);
 const ns = 'http://www.w3.org/2000/svg';
 
@@ -165,7 +290,7 @@ const D = smoothPath(TRACK);
 $('loop').setAttribute('d', D); $('centre').setAttribute('d', D);
 const loop = $('loop'), L = loop.getTotalLength();
 function pointAt(f) {
-  const a = loop.getPointAtLength(((f % 1) + 1) % 1 * L), b = loop.getPointAtLength((((f % 1) + 1) % 1 * L + 2) % L);
+  const a = loop.getPointAtLength(mod1(f) * L), b = loop.getPointAtLength((mod1(f) * L + 2) % L);
   return { x: a.x, y: a.y, ang: Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI };
 }
 
@@ -174,17 +299,21 @@ function pointAt(f) {
 function carEstimate(r, visible) {
   if (!r || r.state !== 'racing' || !r.last_checkpoint || !r.next_expected) return null;
   const last = r.last_checkpoint, next = r.next_expected;
-  const fa = POS[last] ?? 0;
-  let fb = next === 'START' ? 1 : (POS[next] ?? fa);
+  if (!(last in POS) || !(next in POS)) return null;
+  const fa = rel(last);
+  let fb = next === ORDER[0] ? 1 : rel(next);
   if (fb <= fa) fb += 1;
   const laps = r.laps.filter(l => l.valid).map(l => l.lap_time_s);
   const lapGuess = laps.length ? laps.reduce((a, b) => a + b) / laps.length : DEFAULT_LAP_S;
   const known = (r.segment_avg_s || {})[`${last}>${next}`];
-  // POS spans Start..Goal for the timed lap; scale the guess to that span
-  const seg = known || lapGuess * (fb - fa) / ((POS.GOAL ?? 1) - (POS.START ?? 0));
-  let p = Math.min((r.since_last_s + (r.age_s || 0)) / seg, 0.97);
+  // the timed lap spans Start..Goal; scale the guess to that span
+  const seg = known || lapGuess * (fb - fa) / (rel(ORDER[ORDER.length - 1]) || 1);
+  const CAP = 0.97;            // never show the car past the next marker before it is actually seen
+  let p = Math.min((r.since_last_s + (r.age_s || 0)) / seg, CAP);
   if (visible.includes(next)) p = Math.max(p, 0.9);   // next marker in view: car is close to it
-  return { frac: fa + p * (fb - fa), basis: known ? 'from earlier laps' : `assuming a ${lapGuess.toFixed(0)} s lap` };
+  const t0 = startT() + fa;
+  return { t: t0 + p * (fb - fa), rate: p < CAP ? (fb - fa) / seg : 0, cap: t0 + CAP * (fb - fa),
+           basis: known ? 'from earlier laps' : `assuming a ${lapGuess.toFixed(0)} s lap` };
 }
 
 function el(tag, attrs, parent) {
@@ -200,33 +329,352 @@ for (const f of [0.125, 0.375, 0.625, 0.875]) {
                'stroke-linecap': 'round', 'stroke-linejoin': 'round',
                transform: `translate(${p.x} ${p.y}) rotate(${p.ang})` }, $('arrows'));
 }
+
+// ---------------------------------------------------------------- markers on the map + list
 const cpEls = {};
+function placeCp(lbl) {
+  const p = pointAt(POS[lbl] ?? 0), e = cpEls[lbl];
+  e.g.setAttribute('transform', `translate(${p.x} ${p.y})`);
+  e.g.setAttribute('aria-label', `${pretty(lbl)} marker, ${pct(lbl)}`);
+  e.pct.textContent = pct(lbl);
+}
+const placeAll = () => { for (const lbl in cpEls) placeCp(lbl); };
 function buildCheckpoints(labels) {
-  $('cps').innerHTML = '';
-  for (const lbl of labels) {
-    const p = pointAt(POS[lbl] ?? 0);
-    const g = el('g', { class: 'cp', transform: `translate(${p.x} ${p.y})` }, $('cps'));
+  $('cps').innerHTML = ''; $('mlist').innerHTML = '';
+  ORDER = labels.slice();
+  for (const lbl of ORDER) if (!(lbl in POS)) POS[lbl] = DEFAULT_POS[lbl] ?? 0;
+  for (const lbl of ORDER) {
+    const g = el('g', { class: 'cp', 'data-label': lbl, role: 'img' }, $('cps'));
+    el('circle', { class: 'ring', r: 44 }, g);
     const c = el('circle', { r: 26, fill: 'var(--panel)', stroke: COLORS[lbl] || 'var(--muted)' }, g);
     const t = el('text', { fill: 'var(--text)' }, g);
-    t.textContent = lbl === 'START' ? 'S' : lbl === 'GOAL' ? 'G' : lbl;
-    cpEls[lbl] = { g, c, t };
+    t.textContent = short(lbl);
+    const li = document.createElement('li');
+    li.dataset.label = lbl;
+    li.innerHTML = `<span class="dot" style="background:${COLORS[lbl] || 'var(--muted)'}"></span>
+      <span class="name">${pretty(lbl)}</span><span class="pct"></span>
+      <span class="nudge"><button type="button" data-step="-1" aria-label="Move ${pretty(lbl)} back along the lap" title="Back along the lap">−</button><button type="button" data-step="1" aria-label="Move ${pretty(lbl)} forward along the lap" title="Forward along the lap">+</button></span>`;
+    $('mlist').appendChild(li);
+    cpEls[lbl] = { g, c, t, li, pct: li.querySelector('.pct') };
+    placeCp(lbl);
   }
 }
 let built = false;
 const fmt = s => s == null ? '–' : (s >= 60 ? Math.floor(s / 60) + ':' + (s % 60).toFixed(2).padStart(5, '0') : s.toFixed(2) + ' s');
 const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour12: false });
 
+// ---------------------------------------------------------------- saved layout + marker editor
+let layoutVersion = null, editing = false, snapshot = null, selected = null;
+const GAP = 0.01;                                   // closest two markers may get (fraction of the loop)
+const FINE = 0.004, COARSE = 0.02;                  // nudge steps (fraction of the loop)
+const svg = $('track');
+const SAMPLES = Array.from({ length: 1200 }, (_, i) => {
+  const p = loop.getPointAtLength(i / 1200 * L); return { t: i / 1200, x: p.x, y: p.y };
+});
+const validPositions = p => p && ORDER.every(l => typeof p[l] === 'number' && p[l] >= 0 && p[l] < 1);
+function layoutNote(saved, savedAt) {
+  $('layoutnote').textContent = saved
+    ? `Saved ${new Date(savedAt * 1000).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}`
+    : 'Default spots (not saved yet)';
+}
+async function loadLayout() {
+  try {
+    const lay = await (await fetch('/layout', { cache: 'no-store' })).json();
+    layoutVersion = lay.version;
+    const ok = validPositions(lay.positions);
+    POS = ok ? { ...lay.positions } : { ...DEFAULT_POS };
+    layoutNote(ok, lay.saved_at);
+    if (built) placeAll();
+  } catch { /* car not reachable: keep what we have, retry on the next version check */ }
+}
+// the stretch of loop a marker may move in: between its neighbours in lap order
+function arcFor(lbl) {
+  const i = ORDER.indexOf(lbl), n = ORDER.length;
+  const lo = POS[ORDER[(i - 1 + n) % n]], hi = POS[ORDER[(i + 1) % n]];
+  return { lo, span: mod1(hi - lo) || 1 };
+}
+function clampT(lbl, t) {
+  const { lo, span } = arcFor(lbl);
+  return mod1(lo + Math.min(Math.max(mod1(t - lo), GAP), span - GAP));
+}
+// nearest point of the loop to (x, y): anywhere, and within the marker's allowed stretch
+function nearest(lbl, x, y) {
+  const { lo, span } = arcFor(lbl);
+  let any = Infinity, best = null, bd = Infinity;
+  for (const s of SAMPLES) {
+    const dd = (s.x - x) ** 2 + (s.y - y) ** 2;
+    if (dd < any) any = dd;
+    const d = mod1(s.t - lo);
+    if (d >= GAP && d <= span - GAP && dd < bd) { bd = dd; best = s.t; }
+  }
+  return { t: best ?? POS[lbl], dist: Math.sqrt(any), clamped: bd > any + 1 };
+}
+function neighbours(lbl) {
+  const i = ORDER.indexOf(lbl), n = ORDER.length;
+  return `${pretty(ORDER[(i - 1 + n) % n])} and ${pretty(ORDER[(i + 1) % n])}`;
+}
+function setEditMsg(text, kind) { $('editmsg').textContent = text; $('editmsg').className = kind || ''; }
+function select(lbl) {
+  selected = lbl;
+  for (const l in cpEls) {
+    cpEls[l].g.classList.toggle('selected', l === lbl);
+    cpEls[l].li.classList.toggle('selected', l === lbl);
+  }
+  if (lbl) setEditMsg(`${pretty(lbl)} selected (${pct(lbl)}). Click the track to move it there.`);
+}
+function moveMarker(lbl, t) {
+  POS[lbl] = Math.round(clampT(lbl, t) * 1e5) / 1e5;
+  if (lbl === ORDER[0]) placeAll(); else placeCp(lbl);
+  setEditMsg(`${pretty(lbl)}: ${pct(lbl)} (not saved yet)`);
+}
+// move along the loop by `step`; `step` > 0 = forward in the driving direction
+const nudge = (lbl, step) => moveMarker(lbl, POS[lbl] + step);
+// arrow keys move the marker the way the arrow points on screen (whichever way along the track is closer)
+function nudgeScreen(lbl, vx, vy, size) {
+  const p = pointAt(POS[lbl]), f = pointAt(POS[lbl] + size), b = pointAt(POS[lbl] - size);
+  const df = (f.x - p.x) * vx + (f.y - p.y) * vy, db = (b.x - p.x) * vx + (b.y - p.y) * vy;
+  nudge(lbl, df >= db ? size : -size);
+}
+function setEditing(on) {
+  editing = on;
+  svg.classList.toggle('editing', on);
+  $('mapbox').classList.toggle('editing', on);
+  $('mlist').classList.toggle('editing', on);
+  $('editbar').style.display = on ? 'block' : 'none';
+  $('editbtn').style.display = on ? 'none' : '';
+  for (const lbl in cpEls) {
+    if (on) cpEls[lbl].g.setAttribute('tabindex', '0'); else cpEls[lbl].g.removeAttribute('tabindex');
+  }
+  if (on) { snapshot = { ...POS }; setEditMsg('Pick a marker to move.'); } else select(null);
+}
+$('editbtn').onclick = () => setEditing(true);
+$('cancelbtn').onclick = () => { POS = { ...snapshot }; placeAll(); setEditing(false); loadLayout(); };
+$('resetbtn').onclick = () => {
+  POS = { ...DEFAULT_POS }; for (const l of ORDER) if (!(l in POS)) POS[l] = 0;
+  placeAll(); setEditMsg('Default spots restored (not saved yet)');
+};
+$('savebtn').onclick = async () => {
+  $('savebtn').disabled = true; setEditMsg('Saving…');
+  try {
+    const res = await fetch('/layout', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                         body: JSON.stringify({ positions: POS }) });
+    const reply = await res.json();
+    if (!res.ok) { setEditMsg(reply.error || `Save failed (${res.status})`, 'bad'); return; }
+    layoutVersion = reply.version; POS = { ...reply.positions }; placeAll();
+    layoutNote(true, reply.saved_at);
+    setEditing(false);
+  } catch { setEditMsg('Car not reachable: not saved. Try again.', 'bad'); }
+  finally { $('savebtn').disabled = false; }
+};
+
+// mouse / touch / pen: press on a marker to drag it; click the track to move the selected marker there
+let drag = null;
+function svgPoint(e) {
+  const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  return pt.matrixTransform(svg.getScreenCTM().inverse());
+}
+svg.addEventListener('pointerdown', e => {
+  if (!editing || e.button !== 0) return;
+  const g = e.target.closest('g.cp');
+  e.preventDefault();
+  if (g) {
+    select(g.dataset.label);
+    drag = { lbl: g.dataset.label, id: e.pointerId, moved: false };
+    g.classList.add('dragging');
+    g.focus({ preventScroll: true });
+    svg.setPointerCapture(e.pointerId);
+  } else if (selected) {
+    const p = svgPoint(e), n = nearest(selected, p.x, p.y);
+    if (n.dist > 60) { setEditMsg('Click on the track itself.', 'bad'); return; }
+    moveMarker(selected, n.t);
+    if (n.clamped) setEditMsg(`${pretty(selected)} has to stay between ${neighbours(selected)}, so it went as close as it can.`, 'bad');
+  } else {
+    setEditMsg('Click a marker first (on the map or in the list).', 'bad');
+  }
+});
+svg.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const p = svgPoint(e);
+  drag.moved = true;
+  moveMarker(drag.lbl, nearest(drag.lbl, p.x, p.y).t);
+});
+const endDrag = e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  cpEls[drag.lbl].g.classList.remove('dragging');
+  if (svg.hasPointerCapture(e.pointerId)) svg.releasePointerCapture(e.pointerId);
+  drag = null;
+};
+svg.addEventListener('pointerup', endDrag);
+svg.addEventListener('pointercancel', endDrag);
+svg.addEventListener('lostpointercapture', endDrag);
+svg.addEventListener('focusin', e => { const g = e.target.closest('g.cp'); if (editing && g) select(g.dataset.label); });
+
+$('mlist').addEventListener('click', e => {
+  if (!editing) return;
+  const li = e.target.closest('li'); if (!li) return;
+  const lbl = li.dataset.label, b = e.target.closest('button');
+  select(lbl);
+  if (b) nudge(lbl, Number(b.dataset.step) * (e.shiftKey ? COARSE : FINE));
+});
+const ARROWS = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+document.addEventListener('keydown', e => {
+  if (!editing || !selected) return;
+  if (e.key === 'Escape') { select(null); setEditMsg('Pick a marker to move.'); return; }
+  const v = ARROWS[e.key];
+  if (!v || e.target.closest('button')) return;
+  e.preventDefault();
+  nudgeScreen(selected, v[0], v[1], e.shiftKey ? COARSE : FINE);
+});
+
+// ---------------------------------------------------------------- race settings
+// The car's nodes report what they are actually using (status.applied); the form shows that, and
+// each row says whether the car has picked up the saved value.
+let sSpec = null, sSaved = {}, settingsVersion = null, sApplied = { lap_manager: null, detector: null }, sSavedAt = 0;
+const sChanged = new Set();
+function sNode(spec) { return spec.node === 'detector' ? 'detector' : 'lap_manager'; }
+function sAppliedVal(spec) { const a = sApplied[sNode(spec)]; return a && spec.key in a ? a[spec.key] : undefined; }
+function sShow(spec, v) {           // stored value -> what the input shows
+  if (spec.type === 'bool') return !!v;
+  const x = v * (spec.scale || 1);
+  return spec.type === 'int' ? String(Math.round(x)) : String(+x.toPrecision(6));
+}
+function sSame(spec, a, b) {
+  if (a === undefined || b === undefined) return false;
+  return spec.type === 'bool' ? a === b : Math.abs(a - b) <= 1e-9 + 1e-6 * Math.abs(b);
+}
+function sMsg(text, kind) { $('smsg').textContent = text; $('smsg').className = kind || ''; }
+function sClearChanged() {
+  sChanged.clear(); document.querySelectorAll('#srows input').forEach(i => i.classList.remove('changed'));
+  $('ssave').disabled = true;
+}
+function sBuild() {
+  const box = $('srows'); box.innerHTML = '';
+  for (const sp of sSpec) {
+    const id = 'set_' + sp.key;
+    const row = document.createElement('div'); row.className = 'srow'; box.appendChild(row);
+    row.innerHTML = `<label for="${id}">${sp.label}</label><span class="ctl"></span>
+      <span class="help" id="${id}_h">${sp.help}</span><span class="oncar" id="${id}_c"></span>`;
+    const ctl = row.querySelector('.ctl');
+    const inp = document.createElement('input');
+    inp.id = id; inp.setAttribute('aria-describedby', `${id}_h ${id}_c`);
+    if (sp.type === 'bool') inp.type = 'checkbox';
+    else {
+      const sc = sp.scale || 1;
+      inp.type = 'number'; inp.inputMode = sp.type === 'int' ? 'numeric' : 'decimal';
+      inp.min = +(sp.min * sc).toPrecision(6); inp.max = +(sp.max * sc).toPrecision(6);
+      inp.step = sp.type === 'int' ? '1' : 'any';
+    }
+    inp.addEventListener(sp.type === 'bool' ? 'change' : 'input', () => {
+      sChanged.add(sp.key); inp.classList.add('changed'); $('ssave').disabled = false; sMsg('Not saved yet');
+    });
+    ctl.appendChild(inp);
+    if (sp.unit) ctl.appendChild(document.createTextNode(sp.unit));
+  }
+}
+function sFill() {                  // show current values in inputs the user is not editing
+  if (!sSpec) return;
+  for (const sp of sSpec) {
+    const inp = $('set_' + sp.key);
+    if (sChanged.has(sp.key) || document.activeElement === inp) continue;
+    const v = sp.key in sSaved ? sSaved[sp.key] : sAppliedVal(sp);
+    if (v === undefined) { if (sp.type !== 'bool') { inp.value = ''; inp.placeholder = '–'; } continue; }
+    if (sp.type === 'bool') inp.checked = !!v; else inp.value = sShow(sp, v);
+  }
+}
+function sStatus() {                // per-row "on the car" line; returns how many rows are still applying
+  if (!sSpec) return 0;
+  let waiting = 0;
+  for (const sp of sSpec) {
+    const c = $('set_' + sp.key + '_c'), a = sAppliedVal(sp);
+    const who = sp.node === 'detector' ? 'marker detector' : 'lap timer';
+    const shown = a === undefined ? '' : (sp.type === 'bool' ? (a ? 'on' : 'off') : sShow(sp, a) + (sp.unit ? ' ' + sp.unit : ''));
+    if (a === undefined) { c.textContent = `Car: ${who} not running (applies when it starts)`; c.className = 'oncar off'; }
+    else if (sp.key in sSaved && !sSame(sp, a, sSaved[sp.key])) {
+      waiting++;
+      const late = Date.now() / 1000 - sSavedAt > 3;
+      c.textContent = late && sp.key === 'laps_target'
+        ? `Car is using ${shown}: the launch's laps:= wins until you save here again`
+        : `Car is using ${shown}, applying…`;
+      c.className = 'oncar wait';
+    } else { c.textContent = `✓ Car is using ${shown}`; c.className = 'oncar ok'; }
+  }
+  $('snote').textContent = Object.keys(sSaved).length ? 'saved on the car' : 'race.yaml values';
+  return waiting;
+}
+async function loadSettings() {
+  try {
+    const r = await (await fetch('/settings', { cache: 'no-store' })).json();
+    if (!sSpec) { sSpec = r.spec; sBuild(); }
+    sSaved = r.values || {}; settingsVersion = r.version; sSavedAt = r.saved_at || 0;
+    sFill(); sStatus();
+  } catch { /* retried on the next status tick */ }
+}
+async function sPost(body) {
+  const res = await fetch('/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                         body: JSON.stringify(body) });
+  return [res, await res.json()];
+}
+$('sform').addEventListener('submit', async e => {
+  e.preventDefault();
+  const values = {};
+  for (const key of sChanged) {
+    const sp = sSpec.find(x => x.key === key), inp = $('set_' + key);
+    if (sp.type === 'bool') { values[key] = inp.checked; continue; }
+    if (inp.value.trim() === '' || !isFinite(Number(inp.value))) { sMsg(`${sp.label}: enter a number`, 'bad'); inp.focus(); return; }
+    values[key] = Number(inp.value) / (sp.scale || 1);
+  }
+  if (!Object.keys(values).length) return;
+  $('ssave').disabled = true; sMsg('Saving…');
+  try {
+    const [res, reply] = await sPost({ values });
+    if (!res.ok) { sMsg(reply.error || `Save failed (${res.status})`, 'bad'); $('ssave').disabled = false; return; }
+    sClearChanged();
+    sSaved = reply.values; settingsVersion = reply.version; sSavedAt = reply.saved_at;
+    sFill(); sStatus(); sMsg('Saved. Sending to the car…', 'ok');
+  } catch { sMsg('Car not reachable: not saved. Try again.', 'bad'); $('ssave').disabled = false; }
+});
+$('sreset').onclick = async () => {
+  if (!confirm('Go back to the race.yaml values for all race settings? This applies on the car right away.')) return;
+  try {
+    const [res, reply] = await sPost({ reset: true });
+    if (!res.ok) { sMsg(reply.error || `Reset failed (${res.status})`, 'bad'); return; }
+    sClearChanged();
+    sSaved = {}; settingsVersion = reply.version; sSavedAt = reply.saved_at;
+    sMsg('Back to race.yaml values.', 'ok');
+  } catch { sMsg('Car not reachable: not reset. Try again.', 'bad'); }
+};
+
+// ---------------------------------------------------------------- live updates
 async function tick() {
   let s;
   try { s = await (await fetch('/status.json', { cache: 'no-store' })).json(); }
   catch { $('mode').textContent = 'car not reachable'; $('mode').className = 'pill bad'; return; }
   if (!built && s.labels) { buildCheckpoints(s.labels); built = true; }
+  if (s.layout_version !== layoutVersion) {
+    if (!editing) await loadLayout();
+    else {   // warn once; Cancel reloads theirs
+      setEditMsg('Someone else saved marker positions. Saving now will replace theirs.', 'bad');
+      layoutVersion = s.layout_version;
+    }
+  }
+  if (s.applied) sApplied = s.applied;
+  if (s.settings_version !== undefined && s.settings_version !== settingsVersion) await loadSettings();
+  else {
+    sFill();
+    if (sStatus() === 0 && $('smsg').textContent.startsWith('Saved.')) sMsg('Saved and applied on the car.', 'ok');
+  }
 
-  $('camstat').textContent = s.camera_ok ? `camera ${s.fps} fps` : 'no camera images';
-  $('camstat').className = 'pill ' + (s.camera_ok ? 'ok' : 'bad');
   const r = s.race;
+  const locked = !!r && r.state === 'racing';
+  $('editbtn').disabled = locked;
+  $('editbtn').title = locked ? 'Locked while the race is running' : '';
+  $('savebtn').disabled = locked;
+  if (editing && locked) setEditMsg('The race started: positions are locked until it ends.', 'bad');
+
+  $('camstat').textContent = s.camera_ok ? `camera ${s.fps} fps` : 'no camera';
+  $('camstat').className = 'pill ' + (s.camera_ok ? 'ok' : 'bad');
   $('mode').textContent = r ? ({ waiting_for_start: 'waiting for Start', racing: 'racing', finished: 'race finished' }[r.state] || r.state) : 'identify mode';
-  $('mode').className = 'pill' + (r && r.state === 'finished' ? ' ok' : '');
+  $('mode').className = 'pill' + (r && r.state === 'racing' ? ' live' : r && r.state === 'finished' ? ' ok' : '');
 
   // now-visible chips
   $('now').innerHTML = s.visible.length ? s.visible.map(l =>
@@ -241,8 +689,8 @@ async function tick() {
     const recent = s.last_seen[lbl] && s.now - s.last_seen[lbl] < 8;
     g.classList.toggle('visible', vis);
     const inLap = r && r.current;
-    const fill = vis || passed.has(lbl) || (inLap && lbl === 'START') || (!r && recent)
-      || (r && r.state === 'racing' && !inLap && lbl === 'GOAL');   // between Goal and the next Start
+    const fill = vis || passed.has(lbl) || (inLap && lbl === ORDER[0]) || (!r && recent)
+      || (r && r.state === 'racing' && !inLap && lbl === ORDER[ORDER.length - 1]);   // between Goal and the next Start
     c.setAttribute('fill', fill ? (COLORS[lbl] || 'var(--muted)') : 'var(--panel)');
     t.setAttribute('fill', fill ? '#fff' : 'var(--text)');
     c.setAttribute('stroke-dasharray', r && r.next_expected === lbl ? '10 7' : '');
@@ -250,27 +698,22 @@ async function tick() {
 
   // estimated car position
   const est = carEstimate(r, s.visible);
-  const car = $('car');
   if (est) {
-    const p = pointAt(est.frac);
-    car.style.display = '';
-    car.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${p.ang})`);
+    carTarget = { t: est.t, rate: est.rate, cap: est.cap, at: performance.now() };
     $('carnote').textContent = `Car position is estimated between markers (${est.basis}).`;
   } else if (r && r.state === 'finished') {
-    const p = pointAt(POS[r.last_checkpoint] ?? POS.GOAL ?? 0);
-    car.style.display = '';
-    car.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${p.ang})`);
+    const t = POS[r.last_checkpoint] ?? POS[ORDER[ORDER.length - 1]] ?? 0;
+    carTarget = { t, rate: 0, cap: t, at: performance.now() };
     $('carnote').textContent = `Race finished: car stopped after ${pretty(r.last_checkpoint || 'GOAL')}.`;
   } else {
-    car.style.display = 'none';
-    $('carnote').textContent = r ? 'Car appears once it passes Start.' : 'Car position appears while the lap timer is running.';
+    carTarget = null;
+    $('carnote').textContent = r ? 'The car appears once it passes Start.' : 'The car appears while the lap timer is running.';
   }
 
-  // stats
+  // race summary
   if (r) {
     $('lap').textContent = r.current ? `${r.current.lap} / ${r.laps_target}` : `${r.laps_done} / ${r.laps_target}`;
-    $('elapsed').textContent = r.current ? fmt(r.current.elapsed_s)
-      : (r.state === 'racing' ? 'to Start' : '–');
+    $('elapsed').textContent = r.current ? fmt(r.current.elapsed_s) : (r.state === 'racing' ? 'to Start' : '–');
     $('best').textContent = r.best_valid_lap ? `${fmt(r.best_valid_lap.lap_time_s)} (L${r.best_valid_lap.lap})` : '–';
     $('next').textContent = r.next_expected ? pretty(r.next_expected) : 'done';
     $('flags').textContent = (r.current && r.current.flags.length) ? '⚠ ' + r.current.flags.join(' · ') : '';
@@ -280,10 +723,10 @@ async function tick() {
         <td>${l.lap}${l.lap === bestLap ? ' ★' : ''}</td><td>${fmt(l.lap_time_s)}</td>
         <td class="${l.valid ? 'valid' : 'invalid'}">${l.valid ? 'valid' : 'invalid'}</td>
         <td>${[...(l.missing.length ? ['missing ' + l.missing.map(pretty).join(', ')] : []), ...l.out_of_order].join('; ') || ''}</td></tr>`).join('');
-    }
+    } else $('laps').innerHTML = '<tr><td colspan="4" class="none">No laps yet.</td></tr>';
   } else {
     $('lap').textContent = '–'; $('elapsed').textContent = '–'; $('best').textContent = '–';
-    $('next').textContent = 'lap timer not running'; $('flags').textContent = '';
+    $('next').textContent = '–'; $('flags').textContent = '';
   }
 
   // log
@@ -291,6 +734,27 @@ async function tick() {
     `<li><time>${clock(e.t)}</time><b style="color:${COLORS[e.label] || 'inherit'}">${pretty(e.label)}</b></li>`).join('')
     : '<li class="none">Nothing seen yet</li>';
 }
+// Car drawing: runs every animation frame and moves the car ALONG the track (not in straight lines)
+// toward the latest estimate, which keeps advancing between status updates at the section's speed.
+// It never goes backwards for small corrections and glides (about half a second) instead of jumping.
+let carTarget = null, shownT = null, lastFrame = performance.now();
+function drawCar(now) {
+  const dt = Math.min((now - lastFrame) / 1000, 0.1); lastFrame = now;
+  const car = $('car');
+  if (!carTarget) { car.style.display = 'none'; shownT = null; return requestAnimationFrame(drawCar); }
+  let target = Math.min(carTarget.t + carTarget.rate * (now - carTarget.at) / 1000, Math.max(carTarget.cap, carTarget.t));
+  if (shownT === null) shownT = target;
+  target += Math.round(shownT - target);              // same lap as what is shown (positions wrap at 1)
+  const diff = target - shownT;
+  if (diff < -0.15 || diff > 0.5) shownT = target;    // big change (new race, layout edit): just move there
+  else if (diff > 0) shownT += diff * (1 - Math.exp(-dt / 0.15));
+  // small backward corrections: hold still until the estimate catches up
+  const p = pointAt(shownT);
+  car.style.display = '';
+  car.setAttribute('transform', `translate(${p.x} ${p.y}) rotate(${p.ang})`);
+  requestAnimationFrame(drawCar);
+}
+requestAnimationFrame(drawCar);
 setInterval(tick, 300);
 tick();
 // reconnect the stream if it drops

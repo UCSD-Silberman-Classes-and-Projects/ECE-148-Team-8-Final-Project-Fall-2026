@@ -3,3 +3,5 @@ __pycache__/
 build/
 install/
 log/
+scripts/gui_test_layout.json
+scripts/gui_test_settings.json

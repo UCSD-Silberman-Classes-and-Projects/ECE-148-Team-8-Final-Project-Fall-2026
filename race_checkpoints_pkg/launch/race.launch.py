@@ -5,8 +5,11 @@ up via all_components). This launch starts the class lane nodes itself, with lan
 /cmd_vel remapped to /cmd_vel_lane so the lap manager can hold the car until START and stop it
 after the last lap.
 
-  ros2 launch race_checkpoints_pkg race.launch.py            # full race (3 laps)
+  ros2 launch race_checkpoints_pkg race.launch.py            # full race (lap count from the GUI / race.yaml)
   ros2 launch race_checkpoints_pkg race.launch.py laps:=1    # quick test: START then GOAL stops it
+
+Settings saved in the GUI (http://<car>:8080, Race settings) apply live to the running nodes.
+laps:=N beats the lap count saved in the GUI for this run, until the next save in the GUI.
 """
 import os
 
@@ -25,13 +28,14 @@ def generate_launch_description():
     laps = ParameterValue(LaunchConfiguration('laps'), value_type=int)
 
     return LaunchDescription([
-        DeclareLaunchArgument('laps', default_value='3', description='laps before the car stops (1 = quick test)'),
+        DeclareLaunchArgument('laps', default_value='0',
+                              description='laps before the car stops for this run (0 = GUI / race.yaml; 1 = quick test)'),
         Node(package=lane_pkg, executable='lane_detection_node', output='screen', parameters=[lane_cfg]),
         Node(package=lane_pkg, executable='lane_guidance_node', output='screen', parameters=[lane_cfg],
              remappings=[('/cmd_vel', '/cmd_vel_lane')]),
         Node(package='race_checkpoints_pkg', executable='checkpoint_detector_node', output='screen',
              parameters=[race_cfg]),
         Node(package='race_checkpoints_pkg', executable='lap_manager_node', output='screen',
-             parameters=[race_cfg, {'laps_target': laps}]),
+             parameters=[race_cfg, {'laps_override': laps}]),
         Node(package='race_checkpoints_pkg', executable='race_gui_node', output='screen'),
     ])

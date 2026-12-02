@@ -16,9 +16,15 @@ import rclpy
 from cv_bridge import CvBridge
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
+
+from race_checkpoints_pkg.race_settings import DETECTOR_ECHO_TOPIC, SETTINGS_TOPIC, for_node, parse_message
+
+# Latched both ways: late joiners get the last saved settings, and the GUI sees what was applied.
+LATCHED_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 from race_checkpoints_pkg.aruco_util import make_aruco  # noqa: F401 (re-exported for older imports)
 
@@ -50,6 +56,7 @@ class CheckpointDetector(Node):
         self.width = int(gp('process_width'))
         self.min_area_frac = float(gp('min_area_frac'))
         self.confirm_frames = int(gp('confirm_frames'))
+        self.base = {'min_area_frac': self.min_area_frac, 'confirm_frames': self.confirm_frames}  # race.yaml
         self.rearm_frames = int(gp('rearm_frames'))
         self.debug = bool(gp('debug_image'))
         self.debug_period = 1.0 / float(gp('debug_hz'))
@@ -71,7 +78,31 @@ class CheckpointDetector(Node):
         self.debug_pub = self.create_publisher(Image, '/race/debug_image', 1)
         self.create_subscription(Image, gp('image_topic'), self.on_image, CAMERA_QOS)
         self.create_subscription(String, '/race/status', self.on_status, 10)
+        self.echo_pub = self.create_publisher(String, DETECTOR_ECHO_TOPIC, LATCHED_QOS)
+        self.create_subscription(String, SETTINGS_TOPIC, self.on_settings, LATCHED_QOS)
+        self.echo_settings()
         self.get_logger().info(f'Watching {gp("image_topic")} for markers {self.labels}')
+
+    def settings(self):
+        return {'min_area_frac': self.min_area_frac, 'confirm_frames': self.confirm_frames}
+
+    def echo_settings(self):
+        self.echo_pub.publish(String(data=json.dumps(self.settings())))
+
+    def on_settings(self, msg):
+        """Settings saved in the browser GUI: apply now (no restart needed)."""
+        try:
+            saved, _ = parse_message(msg.data)
+        except (ValueError, AttributeError):
+            self.get_logger().warn('Ignoring a settings message that is not valid JSON')
+            return
+        new, old = dict(self.base, **for_node(saved, 'detector')), self.settings()
+        if new != old:
+            self.min_area_frac = float(new['min_area_frac'])
+            self.confirm_frames = int(new['confirm_frames'])
+            changes = ', '.join(f'{k} {old[k]} -> {new[k]}' for k in new if new[k] != old[k])
+            self.get_logger().info(f'Settings from the GUI applied: {changes}')
+        self.echo_settings()
 
     def on_status(self, msg):
         try:

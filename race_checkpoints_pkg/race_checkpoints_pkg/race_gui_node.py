@@ -17,7 +17,7 @@ from ament_index_python.packages import get_package_share_directory
 from cv_bridge import CvBridge
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 
 # Camera frames are ~3 MB: best-effort QoS drops ~90% of them (lost DDS fragments). Use reliable.
 CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
@@ -25,6 +25,11 @@ from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
 from race_checkpoints_pkg.aruco_util import make_aruco
+from race_checkpoints_pkg import race_settings
+from race_checkpoints_pkg.track_layout import LayoutStore, handle_post
+
+LATCHED_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
+                         durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 COLORS = {'START': (80, 200, 255), 'A': (255, 170, 60), 'B': (120, 220, 120),
           'C': (230, 120, 230), 'GOAL': (80, 80, 255)}
@@ -40,6 +45,9 @@ class Shared:
         self.jpeg = None
         self.seq = 0
         self.status = {}
+        self.layout = None      # LayoutStore, set by the node
+        self.settings = None    # race_settings.SettingsStore, set by the node
+        self.publish_settings = None   # callable: push the saved settings to the car's nodes
 
 
 class RaceGui(Node):
@@ -54,6 +62,8 @@ class RaceGui(Node):
             ('fps', 10.0),
             ('width', 640),
             ('jpeg_quality', 70),
+            ('layout_file', '/home/projects/race_config/track_layout.json'),
+            ('settings_file', '/home/projects/race_config/race_settings.json'),
         ])
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         self.labels = dict(zip([int(i) for i in gp('marker_ids')], [str(s).upper() for s in gp('marker_labels')]))
@@ -64,6 +74,9 @@ class RaceGui(Node):
         self.detect = make_aruco(gp('aruco_dict'))
         self.bridge = CvBridge()
         self.shared = shared
+        shared.layout = LayoutStore(gp('layout_file'))
+        if shared.layout.load_error:
+            self.get_logger().warn(shared.layout.load_error + ' (using the default marker positions)')
         self.last_proc = 0.0
         self.frames = 0
         self.fps_t0, self.fps_n, self.fps = time.monotonic(), 0, 0.0
@@ -74,7 +87,27 @@ class RaceGui(Node):
         self.race_t = 0.0
         self.create_subscription(Image, gp('image_topic'), self.on_image, CAMERA_QOS)
         self.create_subscription(String, '/race/status', self.on_race, 10)
+
+        # Race settings: saved from the browser, pushed live to lap_manager_node / checkpoint_detector_node
+        shared.settings = race_settings.SettingsStore(gp('settings_file'))
+        if shared.settings.load_error:
+            self.get_logger().warn(shared.settings.load_error + ' (using race.yaml values)')
+        self.settings_pub = self.create_publisher(String, race_settings.SETTINGS_TOPIC, LATCHED_QOS)
+        shared.publish_settings = self.publish_settings
+        self.detector_settings = None
+        self.create_subscription(String, race_settings.DETECTOR_ECHO_TOPIC, self.on_detector_settings, LATCHED_QOS)
+        self.publish_settings()
         self.create_timer(0.25, self.update_status)
+
+    def publish_settings(self):
+        # rclpy publishers are thread-safe, so the HTTP thread may call this after a save.
+        self.settings_pub.publish(String(data=race_settings.message(self.shared.settings.get())))
+
+    def on_detector_settings(self, msg):
+        try:
+            self.detector_settings = json.loads(msg.data)
+        except ValueError:
+            pass
 
     def on_race(self, msg):
         try:
@@ -139,6 +172,11 @@ class RaceGui(Node):
                 'last_seen': self.last_seen,
                 'log': self.log[-15:][::-1],
                 'race': race,
+                'layout_version': self.shared.layout.version,
+                'settings_version': self.shared.settings.version,
+                # what the car's nodes are actually using right now (None = node not running)
+                'applied': {'lap_manager': race.get('settings') if race else None,
+                            'detector': self.detector_settings},
             }
 
 
@@ -162,6 +200,10 @@ def make_handler(shared, html):
                 with shared.lock:
                     body = json.dumps(shared.status).encode()
                 self._send(200, 'application/json', body)
+            elif self.path.startswith('/layout'):
+                self._send(200, 'application/json', json.dumps(shared.layout.get()).encode())
+            elif self.path.startswith('/settings'):
+                self._send(200, 'application/json', json.dumps(race_settings.handle_get(shared.settings)).encode())
             elif self.path.startswith('/stream.mjpg'):
                 self.send_response(200)
                 self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
@@ -181,6 +223,22 @@ def make_handler(shared, html):
                     pass
             else:
                 self._send(404, 'text/plain', b'not found')
+
+        def do_POST(self):
+            if not self.path.startswith(('/layout', '/settings')):
+                return self._send(404, 'text/plain', b'not found')
+            n = int(self.headers.get('Content-Length') or 0)
+            if not 0 < n <= 10000:
+                return self._send(400, 'application/json', b'{"error": "empty or too large"}')
+            if self.path.startswith('/settings'):
+                code, reply, changed = race_settings.handle_post(shared.settings, self.rfile.read(n))
+                if changed:
+                    shared.publish_settings()
+                return self._send(code, 'application/json', json.dumps(reply).encode())
+            with shared.lock:
+                labels, race = shared.status.get('labels', []), shared.status.get('race')
+            code, reply = handle_post(shared.layout, self.rfile.read(n), labels, race)
+            self._send(code, 'application/json', json.dumps(reply).encode())
     return Handler
 
 

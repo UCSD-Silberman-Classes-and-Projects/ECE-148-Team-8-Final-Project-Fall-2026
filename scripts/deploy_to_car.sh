@@ -20,7 +20,7 @@ cd /home/projects/ros2_ws/src && tar -xzf /tmp/race_pkg.tgz && rm -f /tmp/race_p
 source /opt/ros/\$ROS_DISTRO/setup.bash
 for f in \$(find /home/projects -name setup.bash -path "*install*" -not -path "*/ros2_ws/*"); do source "\$f"; done
 cd /home/projects/ros2_ws && colcon build --symlink-install --packages-select race_checkpoints_pkg
-python3 src/race_checkpoints_pkg/test/test_lap_logic.py
+python3 src/race_checkpoints_pkg/test/test_lap_logic.py && python3 src/race_checkpoints_pkg/test/test_race_settings.py
 IN
 EOF
 echo "Deployed to $HOST:$CONTAINER"
