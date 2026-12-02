@@ -42,7 +42,7 @@ class Sim:
 
     def __init__(self, store, settings, lap_s, park_s, laps):
         self.store, self.settings, self.lap_s, self.park_s, self.laps = store, settings, lap_s, park_s, laps
-        self.base = dict(self.BASE, laps_target=laps, min_lap_s=min(8.0, lap_s / 2))
+        self.base = dict(self.BASE, laps_target=laps, min_lap_s=min(3.0, lap_s / 2))
         self.lock = threading.Lock()
         self.status = {}
         self.log = []
@@ -170,7 +170,7 @@ def make_handler(sim, html_path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--port', type=int, default=8080)
-    ap.add_argument('--lap', type=float, default=16.0, help='simulated lap time in seconds')
+    ap.add_argument('--lap', type=float, default=10.0, help='simulated lap time in seconds')
     ap.add_argument('--park', type=float, default=20.0, help='seconds parked before and after each race')
     ap.add_argument('--laps', type=int, default=3)
     ap.add_argument('--layout', default=os.path.join(HERE, 'gui_test_layout.json'),

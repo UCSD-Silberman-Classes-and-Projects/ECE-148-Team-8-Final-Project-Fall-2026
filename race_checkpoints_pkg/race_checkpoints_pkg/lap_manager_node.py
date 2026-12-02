@@ -38,7 +38,7 @@ class LapManager(Node):
         self.declare_parameters('', [
             ('laps_target', 3),
             ('cooldown_s', 3.0),
-            ('min_lap_s', 8.0),
+            ('min_lap_s', 3.0),
             ('zero_throttle', 0.0),
             ('results_dir', '/home/projects/race_results'),
             ('input_cmd_topic', '/cmd_vel_lane'),

@@ -180,9 +180,9 @@
         </div>
       </div>
       <div class="mapbox" id="mapbox">
-        <svg id="track" viewBox="40 155 1110 470" role="img" aria-label="Track map with checkpoints and estimated car position">
-          <path id="loop" fill="none" stroke="var(--track)" stroke-width="70" stroke-linejoin="round"/>
-          <path id="centre" fill="none" stroke="var(--panel2)" stroke-width="4" stroke-dasharray="18 22" pointer-events="none"/>
+        <svg id="track" viewBox="70 0 830 560" role="img" aria-label="Roundabout track map with checkpoints and estimated car position">
+          <g id="scenery" pointer-events="none"></g>
+          <path id="loop" fill="none" stroke="var(--track)" stroke-width="70"/>
           <g id="arrows"></g>
           <g id="car" style="display:none">
             <rect x="-26" y="-15" width="52" height="30" rx="9" fill="var(--accent)" stroke="var(--panel)" stroke-width="4"/>
@@ -230,41 +230,57 @@
 </div>
 <script>
 const COLORS = { START: 'var(--start)', A: 'var(--a)', B: 'var(--b)', C: 'var(--c)', GOAL: 'var(--goal)' };
-// Track centre line, based on the team's drawing (docs/track_drawing.png, 1160x660 px): a long bottom
-// straight, a shorter top straight in the dip between two lobes, and circular turns at each end.
-// Built from exact lines and arcs, in driving order (clockwise) starting at the bottom middle (Start).
-const TURN_R = 185;                       // radius of the two end turns
-const LEFT_C = [275, 390], RIGHT_C = [915, 390];
-const KINK_R = 60, TOP_Y = 300;           // bend joining each lobe to the top straight, and the straight's height
+// Indoor roundabout (docs/indoor_track.webp), drawn top-down: a ring between an inner and an outer
+// blue line, split into two lanes by white dashes, and a straight road (yellow dashed centre line)
+// joining it on the right. The car drives the OUTER lane COUNTERCLOCKWISE, with the white dashes on
+// its left (that is the line lane following tracks). The loop starts at the junction (right side).
+const RB = { cx: 360, cy: 280, rIn: 110, rDash: 180, rOut: 250 };   // ring centre and radii
+const LANE_R = (RB.rDash + RB.rOut) / 2;                            // middle of the outer lane = car path
+const ROAD = { x0: 690, x1: 830, flare: 35 };                       // straight road (two lanes) + where it meets the ring (deg)
 function buildTrack() {
-  const pts = [], rad = Math.PI / 180, step = 4;
-  const line = (a, b) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
-    for (let i = 0; i < n; i++) pts.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); };
-  const arc = (c, r, d0, d1) => { const n = Math.max(2, Math.ceil(Math.abs(d1 - d0) * rad * r / step));
-    for (let i = 0; i < n; i++) { const t = (d0 + (d1 - d0) * i / n) * rad; pts.push([c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)]); } };
-  // where the left turn hands over to the bend, chosen so the top straight lands at TOP_Y
-  const lobeEnd = 360 + Math.asin((TOP_Y - KINK_R - LEFT_C[1]) / (TURN_R + KINK_R)) / rad;
-  const P = [LEFT_C[0] + TURN_R * Math.cos(lobeEnd * rad), LEFT_C[1] + TURN_R * Math.sin(lobeEnd * rad)];
-  // the bend's centre lies further out on the same radius, so the two arcs meet smoothly at P
-  const KL = [P[0] + KINK_R * Math.cos(lobeEnd * rad), P[1] + KINK_R * Math.sin(lobeEnd * rad)];
-  const midX = (LEFT_C[0] + RIGHT_C[0]) / 2, bottomY = LEFT_C[1] + TURN_R, topY = KL[1] + KINK_R;
-  const KR = [2 * midX - KL[0], KL[1]];                 // mirror image on the right
-  line([midX, bottomY], [LEFT_C[0], bottomY]);          // bottom straight (first half, to the left)
-  arc(LEFT_C, TURN_R, 90, lobeEnd);                     // left turn, up over the left lobe
-  arc(KL, KINK_R, lobeEnd - 180, 90);                   // bend down into the top straight
-  line([KL[0], topY], [KR[0], topY]);                   // top straight
-  arc(KR, KINK_R, 90, 360 - lobeEnd);                   // bend up into the right lobe
-  arc(RIGHT_C, TURN_R, 540 - lobeEnd, 450);             // right turn, down to the bottom
-  line([RIGHT_C[0], bottomY], [midX, bottomY]);         // bottom straight (second half)
+  const pts = [], n = 360;
+  for (let i = 0; i < n; i++) {                 // counterclockwise on screen = angle decreasing (y points down)
+    const t = -2 * Math.PI * i / n;
+    pts.push([RB.cx + LANE_R * Math.cos(t), RB.cy + LANE_R * Math.sin(t)]);
+  }
   return pts;
 }
+function drawScenery() {
+  const g = document.getElementById('scenery'), NS = 'http://www.w3.org/2000/svg', BLUE = '#2f5bd3';
+  const add = (tag, a) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); g.appendChild(e); return e; };
+  const { cx, cy, rIn, rDash, rOut } = RB, f = ROAD.flare * Math.PI / 180;
+  const top = [cx + rOut * Math.cos(f), cy - rOut * Math.sin(f)], bot = [top[0], cy + rOut * Math.sin(f)];
+  const roadTop = [ROAD.x0, cy - 250], roadBot = [ROAD.x0, cy + 250];
+  const flareTop = `Q ${ROAD.x0 - 20} ${top[1] - 40} ${roadTop[0]} ${roadTop[1]}`;
+  const flareBot = `Q ${ROAD.x0 - 20} ${bot[1] + 40} ${bot[0]} ${bot[1]}`;
+  const surface = { fill: 'var(--track)', 'fill-opacity': 0.5 };
+  // road + the paved area joining it to the ring, then the ring itself
+  add('rect', { x: ROAD.x0, y: 0, width: ROAD.x1 - ROAD.x0, height: 560, ...surface });
+  add('path', { d: `M ${top[0]} ${top[1]} ${flareTop} L ${roadBot[0]} ${roadBot[1]} ${flareBot} A ${rOut} ${rOut} 0 0 0 ${top[0]} ${top[1]} Z`, ...surface });
+  add('path', { d: `M ${cx - rOut} ${cy} a ${rOut} ${rOut} 0 1 0 ${2 * rOut} 0 a ${rOut} ${rOut} 0 1 0 ${-2 * rOut} 0
+                    M ${cx - rIn} ${cy} a ${rIn} ${rIn} 0 1 1 ${2 * rIn} 0 a ${rIn} ${rIn} 0 1 1 ${-2 * rIn} 0`,
+                ...surface, 'fill-rule': 'evenodd' });
+  // tape: blue edges, white lane dashes, yellow road centre line, pale yield line at the entry
+  const tape = { fill: 'none', stroke: BLUE, 'stroke-width': 7, 'stroke-linecap': 'round' };
+  add('circle', { cx, cy, r: rIn, ...tape });
+  add('circle', { cx, cy, r: 5, fill: BLUE });
+  add('path', { d: `M ${top[0]} ${top[1]} A ${rOut} ${rOut} 0 1 0 ${bot[0]} ${bot[1]}`, ...tape });   // outer edge, open at the road
+  add('path', { d: `M ${top[0]} ${top[1]} ${flareTop} L ${ROAD.x0} 0`, ...tape });
+  add('path', { d: `M ${ROAD.x0} 560 L ${roadBot[0]} ${roadBot[1]} ${flareBot}`, ...tape });
+  add('line', { x1: ROAD.x1, y1: 0, x2: ROAD.x1, y2: 560, ...tape });
+  add('circle', { cx, cy, r: rDash, fill: 'none', stroke: '#ffffff', 'stroke-width': 6, 'stroke-dasharray': '16 22' });
+  const mid = (ROAD.x0 + ROAD.x1) / 2;
+  add('line', { x1: mid, y1: 0, x2: mid, y2: 560, stroke: '#e3b505', 'stroke-width': 6, 'stroke-dasharray': '20 22' });
+  add('line', { x1: ROAD.x0, y1: bot[1] + 60, x2: mid, y2: bot[1] + 60, stroke: '#b9d36a', 'stroke-width': 7 });
+}
+drawScenery();
 const TRACK = buildTrack();
 // Where each marker sits on the drawn loop (0..1 from the drawing's bottom middle). These are only the
 // defaults: the "Edit markers" button saves the real positions on the car (GET/POST /layout).
 const DEFAULT_POS = { START: 0.0, A: 0.25, B: 0.5, C: 0.75, GOAL: 0.95 };
 let POS = { ...DEFAULT_POS };
 let ORDER = Object.keys(DEFAULT_POS);     // lap order, replaced by the car's marker labels
-const DEFAULT_LAP_S = 20;   // guess used for the car estimate until a valid lap has been timed
+const DEFAULT_LAP_S = 10;   // guess used for the car estimate until a valid lap has been timed (small indoor ring)
 const mod1 = x => ((x % 1) + 1) % 1;
 const startT = () => POS[ORDER[0]] ?? 0;
 const rel = lbl => mod1((POS[lbl] ?? 0) - startT());   // fraction of the lap from Start
@@ -287,7 +303,7 @@ function smoothPath(pts) {
   return d + ' Z';
 }
 const D = smoothPath(TRACK);
-$('loop').setAttribute('d', D); $('centre').setAttribute('d', D);
+$('loop').setAttribute('d', D);
 const loop = $('loop'), L = loop.getTotalLength();
 function pointAt(f) {
   const a = loop.getPointAtLength(mod1(f) * L), b = loop.getPointAtLength((mod1(f) * L + 2) % L);

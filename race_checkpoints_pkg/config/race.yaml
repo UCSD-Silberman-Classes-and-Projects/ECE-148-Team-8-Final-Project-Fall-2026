@@ -16,7 +16,7 @@ lap_manager_node:
   ros__parameters:
     laps_target: 3
     cooldown_s: 3.0          # repeat sightings of a marker within this window are one pass
-    min_lap_s: 8.0           # START seen sooner than this after a lap starts is ignored
+    min_lap_s: 3.0           # Start or Goal sooner than this after a lap starts is ignored (indoor ring: ~10 s laps)
     zero_throttle: 0.0
     results_dir: /home/projects/race_results
     input_cmd_topic: /cmd_vel_lane

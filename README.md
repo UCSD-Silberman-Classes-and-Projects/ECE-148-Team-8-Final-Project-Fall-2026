@@ -39,6 +39,31 @@ OAK-D ──/camera/color/image_raw──┬─> lane_detection_node ─/centroi
 - **`lap_manager_node`** (logic in `lap_logic.py`, tested in `test/`): checks the checkpoint order and times the laps. It passes the lane-following commands through to the motors and holds zero throttle once the race is finished.
 - **`aruco_identify_node`**: test tool. It prints every marker the camera sees, with its ID and ArUco dictionary.
 
+## Track: indoor roundabout
+
+![Indoor roundabout track](docs/indoor_track.webp)
+
+Because of rain the race moved indoors, to a roundabout taped on a wood floor: a ring between an inner and an outer **blue** line, split into two lanes by **white** dashes, with a straight road (yellow dashed centre line) joining it.
+
+- **The car drives the outer lane, counterclockwise**, with the white dashes on its left. That matches how lane following works: it tracks one line and keeps it at `camera_centerline` (0.23, left of centre) in the image.
+- Laps are short (roughly 10 s), so `min_lap_s` is now 3 s. Raise **Repeat window** or **Min marker size** in the GUI if a marker counts twice or from too far away.
+- Place the five markers around the ring in order. Then use **Edit markers** in the GUI to put them in the same spots on the map.
+- The GUI map is drawn from this photo (top-down, not to scale). The old outdoor track drawing is `docs/track_drawing.png`.
+
+### Recalibrate lane following first
+
+The lane calibration (`ucsd_robocar_lane_detection2_pkg/config/ros_racer_calibration.yaml` in the container, not in this repo) is set for **yellow** lines (hue 10–45, saturation ≥ 20). This track has no yellow on the ring, and the wood floor falls in that range: in the photo, **89 % of the bare floor passes the current filter**, so the car would not follow anything sensible.
+
+Track the white dashes instead. They have low saturation and high brightness, which separates them from the wood (median HSV about 18 / 95 / 201) and from the blue tape. Starting values to tune from, with the car's camera on the track (class `calibration_node`):
+
+| Parameter | Now (yellow) | Start here (white) |
+|---|---|---|
+| `Hue_low` / `Hue_high` | 10 / 45 | 0 / 179 |
+| `Saturation_low` / `Saturation_high` | 20 / 255 | 0 / 45 |
+| `Value_low` / `Value_high` | 60 / 255 | 190 / 255 |
+
+Watch for glare: shiny spots on the floor can also look white. Raise `Value_low`, lower `Saturation_high` or use the `Width_min`/`Width_max` filter. If the car drives clockwise instead, the dashes are on its right, and `camera_centerline` would need to be about 0.77.
+
 ## Startup (quick checklist)
 
 1. **Power on** the car (charged battery: the VESC cuts throttle below ~10.5 V) and turn on the laptop's Mobile Hotspot. Wait ~1 min for the Pi to join.
@@ -108,7 +133,7 @@ Every 5 s it also prints `(camera OK, N frames checked)`. Stop it with Ctrl+C.
 1. Set `camera_nav: 0` in `ucsd_robocar_nav2_pkg/config/node_config.yaml`, because the race launch starts lane following itself.
 2. Terminal 1: `ros2 launch ucsd_robocar_nav2_pkg all_nodes.launch.py` (starts the camera and VESC).
 3. Terminal 2: `source_ros2 && ros2 launch race_checkpoints_pkg race.launch.py`.
-   - Quick test (car in the air): add `laps:=1`. Show Start (wheels spin), wait 8+ s, show Goal (wheels stop).
+   - Quick test (car in the air): add `laps:=1`. Show Start (wheels spin), wait 3+ s, show Goal (wheels stop).
 
 Each lap is Start → A → B → C → Goal, timed from Start to Goal. Between Goal and the next Start the car keeps driving. A lap is valid only if A, B and C were seen in order and it ended at Goal. If Goal is missed, the next Start closes that lap as invalid ("Goal missed").
 
@@ -122,7 +147,7 @@ Change these in the GUI's **Race settings** card (see below), or set the default
 |---|---|---|---|
 | `laps_target` | Laps | 3 | circuits before auto-stop |
 | `wait_for_start` | Wait for Start | true | zero throttle until the Start marker is seen |
-| `min_lap_s` | Shortest lap | 8.0 | a Start or Goal sooner than this after a lap starts is ignored |
+| `min_lap_s` | Shortest lap | 3.0 | a Start or Goal sooner than this after a lap starts is ignored |
 | `cooldown_s` | Repeat window | 3.0 | repeat sightings of a marker within this time count as one pass |
 | `min_area_frac` | Min marker size | 0.002 (0.2 % of frame) | minimum marker size as a fraction of the image; raise it if markers trigger from too far away |
 | `confirm_frames` | Frames to confirm | 2 | frames in a row a marker must be seen before it counts |
