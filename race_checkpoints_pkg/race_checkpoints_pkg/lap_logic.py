@@ -4,6 +4,11 @@ Each lap: START -> A -> B -> C -> GOAL. START begins a lap (the first START begi
 GOAL ends it, and the lap time runs from START to GOAL. Between GOAL and the next START the car
 keeps driving. If GOAL is missed, the next START closes that lap as invalid ("Goal missed") so
 the race cannot stall. After `laps_target` finished laps the tracker is done.
+
+Strict order (`strict=True`): only the next expected marker counts. Any other sighting is ignored
+completely (no flag), and START / GOAL do not end the lap early: the car keeps circling until it
+sees the marker it needs, so every finished lap is valid. `extra_circles` counts the START passes
+in between.
 """
 
 SEQUENCE = ['A', 'B', 'C']
@@ -12,8 +17,9 @@ GOAL = 'GOAL'
 
 
 class LapTracker:
-    def __init__(self, laps_target=3, cooldown_s=3.0, min_lap_s=8.0, sequence=None):
+    def __init__(self, laps_target=3, cooldown_s=3.0, min_lap_s=8.0, sequence=None, strict=False):
         self.laps_target = int(laps_target)
+        self.strict = bool(strict)
         self.cooldown_s = float(cooldown_s)
         self.min_lap_s = float(min_lap_s)
         self.sequence = list(SEQUENCE if sequence is None else sequence)   # [] = Start -> Goal only
@@ -34,6 +40,7 @@ class LapTracker:
             'checkpoints': [],      # [{'label', 't', 'split_s'}]
             'out_of_order': [],     # human-readable flags
             'duplicates': 0,
+            'extra_circles': 0,     # strict order: START passed while still waiting for a marker
         }
         self.last_event = (START, t)
 
@@ -85,6 +92,9 @@ class LapTracker:
         lap_time = t - self.current['start_t']
         if lap_time < self.min_lap_s:
             return self._log(t, START, 'too_soon', f'START again after {lap_time:.1f}s (< min_lap_s)')
+        if self.strict:                               # keep circling until the expected marker
+            self.current['extra_circles'] += 1
+            return self._log(t, START, 'ignored', f'still waiting for {self.next_expected()}')
         # Goal was missed: close the lap as invalid and carry on.
         self._finish_lap(t, reached_goal=False)
         if self._check_done():
@@ -100,6 +110,8 @@ class LapTracker:
         lap_time = t - self.current['start_t']
         if lap_time < self.min_lap_s:
             return self._log(t, GOAL, 'too_soon', f'GOAL after only {lap_time:.1f}s (< min_lap_s)')
+        if self.strict and self.next_expected() != GOAL:
+            return self._log(t, GOAL, 'ignored', f'still waiting for {self.next_expected()}')
         self._finish_lap(t, reached_goal=True)
         self.last_event = (GOAL, t)
         if self._check_done():
@@ -111,6 +123,8 @@ class LapTracker:
             return self._log(t, label, 'before_start', f'{label} seen before START')
         cur = self.current
         seen = [c['label'] for c in cur['checkpoints']]
+        if self.strict and label != self.next_expected():
+            return self._log(t, label, 'ignored', f'still waiting for {self.next_expected()}')
         if label in seen:
             cur['duplicates'] += 1
             return self._log(t, label, 'duplicate', f'{label} already counted in lap {cur["lap"]}')
@@ -140,6 +154,7 @@ class LapTracker:
             'missing': missing,
             'out_of_order': flags,
             'duplicates': cur['duplicates'],
+            'extra_circles': cur['extra_circles'],
             'splits': cur['checkpoints'],
             'start_t': cur['start_t'],
             'end_t': t,
@@ -187,6 +202,7 @@ class LapTracker:
                 'elapsed_s': round(now - self.current['start_t'], 2),
                 'checkpoints': [c['label'] for c in self.current['checkpoints']],
                 'flags': self.current['out_of_order'],
+                'extra_circles': self.current['extra_circles'],
             }
         return {
             'state': 'finished' if self.done else ('racing' if self.started else 'waiting_for_start'),
@@ -194,6 +210,7 @@ class LapTracker:
             'laps_target': self.laps_target,
             'next_expected': self.next_expected(),
             'sequence': list(self.sequence),
+            'strict': self.strict,
             'last_checkpoint': self.last_event[0] if self.last_event else None,
             'since_last_s': round(now - self.last_event[1], 2) if self.last_event else None,
             'segment_avg_s': self.segment_averages(),

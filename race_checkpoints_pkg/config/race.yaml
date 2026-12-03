@@ -22,6 +22,7 @@ lap_manager_node:
     input_cmd_topic: /cmd_vel_lane
     output_cmd_topic: /cmd_vel
     wait_for_start: true     # zero throttle until the Start marker is seen
+    strict_order: true       # only the next marker counts; others ignored, car keeps circling (GUI: Strict order)
     checkpoints: [A, B, C]   # needed between START and GOAL (GUI: Use checkpoint A/B/C, live)
 
 # White + yellow lane detection (replaces the class lane_detection_node in race.launch.py).

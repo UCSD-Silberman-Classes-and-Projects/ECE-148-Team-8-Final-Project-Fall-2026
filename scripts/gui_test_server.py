@@ -43,7 +43,7 @@ NO_CAMERA = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><re
 
 class Sim:
     BASE = {'laps_target': 3, 'wait_for_start': True, 'cooldown_s': 3.0, 'min_area_frac': 0.002,
-            'confirm_frames': 2, 'use_a': True, 'use_b': True, 'use_c': True,
+            'confirm_frames': 2, 'use_a': True, 'use_b': True, 'use_c': True, 'strict_order': True,
             'curve_bias': -0.5, 'lost_bias': -0.9, 'correction_limit': 0.4, 'correction_right': 0.25,
             'blue_target_x': 0.8, 'blue_min_x': 0.35, 'blue_s_min': 90, 'blue_v_min': 110, 'roi_top': 0.62,
             'record_lane': False}   # race.yaml
@@ -76,6 +76,7 @@ class Sim:
         cfg, t = self.effective(), self.tracker
         t.laps_target, t.cooldown_s, t.min_lap_s = cfg['laps_target'], cfg['cooldown_s'], cfg['min_lap_s']
         t.sequence = [c for c in 'ABC' if cfg[f'use_{c.lower()}']]
+        t.strict = cfg['strict_order']
         if t.started and not t.done and len(t.laps) >= t.laps_target:
             t.done, t.current = True, None
 
@@ -117,7 +118,7 @@ class Sim:
         self.visible_prev = visible
         race = dict(self.tracker.status(now), age_s=0.0,
                     settings={k: cfg[k] for k in ('laps_target', 'cooldown_s', 'min_lap_s', 'wait_for_start',
-                                                  'use_a', 'use_b', 'use_c')})
+                                                  'use_a', 'use_b', 'use_c', 'strict_order')})
         with self.lock:
             self.status = {
                 'now': now, 'camera_ok': False, 'fps': 0.0, 'labels': LABELS,

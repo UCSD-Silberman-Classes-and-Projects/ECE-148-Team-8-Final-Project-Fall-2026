@@ -72,6 +72,8 @@ class CheckpointDetector(Node):
         self.last_proc = 0.0
         self.last_debug = 0.0
         self.status_lines = ['waiting for race status...']
+        self.race_state = None          # from /race/status; None = lap manager not heard from yet
+        self.last_start_resend = 0.0
         self.ids_by_label = {v: k for k, v in self.labels.items()}
         self.unmapped_logged = {}
         self.small_logged = {}
@@ -127,6 +129,7 @@ class CheckpointDetector(Node):
             s = json.loads(msg.data)
         except ValueError:
             return
+        self.race_state = s.get('state')
         cur = s.get('current') or {}
         lines = [f"{s['state']}  lap {s['laps_done']}/{s['laps_target']}  next: {s['next_expected']}"]
         if cur:
@@ -190,6 +193,14 @@ class CheckpointDetector(Node):
                 self.absent_count[lbl] += 1
                 if self.absent_count[lbl] >= self.rearm_frames:
                     self.armed[lbl] = True
+
+        # Waiting for START with START in view: re-send it every second. The first one can be published
+        # before the lap manager is listening, and START parked in front of the car never re-arms.
+        if ('START' in visible and 'START' not in counted and self.race_state in (None, 'waiting_for_start')
+                and now - self.last_start_resend >= 1.0 and self.seen_count.get('START', 0) >= self.confirm_frames):
+            self.last_start_resend = now
+            self.pub.publish(String(data='START'))
+            self.get_logger().info('>>> START again (race still waiting for START)')
 
         if self.trace and rows:
             t = time.time()

@@ -118,6 +118,26 @@ def test_checkpoints_switched_off_mid_race():
     assert tr.on_marker('GOAL', 9) == 'race_finished' and tr.laps[0]['valid']
 
 
+
+def test_strict_order_ignores_b_and_circles_until_a():
+    # START, B (A missed: ignored), GOAL (ignored), START (ignored, extra circle), A, B, C, GOAL
+    seq = [('START', 0), ('B', 5), ('GOAL', 12), ('START', 14), ('A', 17), ('B', 19), ('C', 22), ('GOAL', 26)]
+    tr, out = run(seq, laps_target=1, min_lap_s=3, strict=True)
+    assert out == ['race_started', 'ignored', 'ignored', 'ignored', 'ok', 'ok', 'ok', 'race_finished']
+    l = tr.laps[0]
+    assert l['valid'] and l['lap_time_s'] == 26 and l['order'] == ['A', 'B', 'C'] and l['extra_circles'] == 1
+    assert l['out_of_order'] == [] and l['missing'] == []
+
+
+def test_strict_order_start_goal_only_and_live_switch():
+    tr = LapTracker(laps_target=2, min_lap_s=3, sequence=[], strict=True)
+    assert [tr.on_marker(*e) for e in [('START', 0), ('A', 4), ('GOAL', 9)]] == ['race_started', 'unknown_label', 'lap_finished']
+    tr.strict = False                   # GUI: Strict order off -> old behaviour (flags, Goal missed)
+    tr.sequence = ['A']
+    assert [tr.on_marker(*e) for e in [('START', 12), ('START', 25)]] == ['lap_started', 'race_finished']
+    assert not tr.laps[1]['valid'] and 'Goal missed' in tr.laps[1]['out_of_order']
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):
