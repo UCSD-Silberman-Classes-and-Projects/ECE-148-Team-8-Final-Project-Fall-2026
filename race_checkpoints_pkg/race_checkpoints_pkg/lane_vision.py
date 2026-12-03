@@ -24,6 +24,7 @@ DEFAULTS = {
     'correction_limit': 0.4,                     # the edge may add at most this much more LEFT
     'correction_right': 0.25,                    # ...and take at most this much of the left turn away
     'lost_bias': -1.0,                           # error with no edge in view (gap at each entry)
+    'entry_bend': -0.06,                         # edge leaning less than this = entry ahead: gap turn early
     'blue_target_x': 0.80,                       # where the outer edge should sit (fraction of width)
     'blue_min_x': 0.35,                          # blue left of this is ignored (island line)
     'blue_h_low': 98, 'blue_h_high': 118, 'blue_s_min': 90, 'blue_v_min': 110,   # tape V 140-220, jeans V < 50
@@ -54,7 +55,7 @@ def find_lines(frame_bgr, cfg, last_x=None):
         h, w = frame_bgr.shape[:2]
     y0, y1 = int(h * cfg['roi_top']), max(int(h * cfg['roi_bottom']), int(h * cfg['roi_top']) + 2)
     mask = blue_mask(cv2.cvtColor(frame_bgr[y0:y1], cv2.COLOR_BGR2HSV), cfg)
-    cands = []
+    cands, bends = [], []
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     for c in contours:
         area = cv2.contourArea(c)
@@ -70,16 +71,35 @@ def find_lines(frame_bgr, cfg, last_x=None):
         if cx < cfg['blue_min_x']:
             continue                             # island line
         cands.append((cx, mo['m01'] / mo['m00'] + y0, area))
+        bends.append(edge_bend(c, w))
     tx = float(cfg['blue_target_x'])
     res = {'found': False, 'x': None, 'error': None, 'raw_error': None, 'capped': False,
-           'candidates': cands, 'target_x': tx}
+           'candidates': cands, 'target_x': tx, 'bend': None, 'entry': False}
     if cands:
         ref = tx if last_x is None else last_x
-        x = min(cands, key=lambda c: (abs(c[0] - ref), -c[2]))[0]
+        k = min(range(len(cands)), key=lambda i: (abs(cands[i][0] - ref), -cands[i][2]))
+        x = cands[k][0]
         raw = (x - tx) / max(min(tx, 1.0 - tx), 0.05)
         corr = max(-float(cfg['correction_limit']), min(float(cfg['correction_right']), raw))
-        res.update(found=True, x=x, raw_error=raw, error=float(cfg['curve_bias']) + corr, capped=corr != raw)
+        res.update(found=True, x=x, raw_error=raw, error=float(cfg['curve_bias']) + corr, capped=corr != raw,
+                   bend=bends[k])
+        # Entry ahead: on the ring the outer edge leans clearly (its far end further left than its near
+        # end, bend -0.13 to -0.32 measured); where it turns out along an entry road it straightens
+        # (-0.05 to +0.26). Easing the turn there is what drifted the car out, so turn like in the gap.
+        if bends[k] is not None and bends[k] > float(cfg['entry_bend']):
+            res.update(entry=True, error=float(cfg['lost_bias']))
     return res, frame_bgr, mask, y0
+
+
+def edge_bend(contour, w, min_height_px=20):
+    """(x of the blob's far end - x of its near end) / image width; None if the blob is too short."""
+    p = contour[:, 0, :]
+    ys, xs = p[:, 1], p[:, 0]
+    y0, y1 = int(ys.min()), int(ys.max())
+    if y1 - y0 < min_height_px:
+        return None
+    q = 0.25 * (y1 - y0)
+    return float(xs[ys <= y0 + q].mean() - xs[ys >= y1 - q].mean()) / w
 
 
 def debug_image(frame_bgr, res, mask, y0):
@@ -98,7 +118,9 @@ def debug_image(frame_bgr, res, mask, y0):
     if res['found']:
         cv2.line(img, (int(res['x'] * w), y0), (int(res['x'] * w), h), (0, 0, 255), 3)
         text = f"blue edge  error {res['error']:+.2f}  (edge {res['raw_error']:+.2f})"
-        if res['capped']:
+        if res['entry']:
+            text = f"entry ahead (bend {res['bend']:+.2f}): gap turn {res['error']:+.2f}"
+        elif res['capped']:
             text += '  LIMITED'
     else:
         text = 'no edge: gap turn'

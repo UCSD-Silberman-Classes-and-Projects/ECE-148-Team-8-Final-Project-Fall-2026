@@ -36,6 +36,7 @@ lane_detection_node:
     debug_hz: 5.0            # GUI "Lane view" frame rate
     curve_bias: -0.5         # live: the ring's fixed turn (steering error, <0 = left)
     lost_bias: -1.0          # live: error while the edge is out of view (gap at each entry)
+    entry_bend: -0.06        # live: edge straighter than this = entry ahead, take the gap turn early (1 = off)
     correction_limit: 0.4    # live: the edge may add at most this much more left
     correction_right: 0.25   # live: ...and take at most this much of the left turn away
     blue_target_x: 0.80      # live: where the outer edge should sit (fraction of width)
