@@ -24,12 +24,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.join(HERE, '..', 'race_checkpoints_pkg')
 sys.path.insert(0, os.path.join(PKG, 'race_checkpoints_pkg'))
+sys.path.insert(0, PKG)                     # track_calib imports race_checkpoints_pkg.track_layout
 from lap_logic import LapTracker            # noqa: E402  (pure Python, no ROS)
 from track_layout import LayoutStore, handle_post  # noqa: E402
 import race_settings                               # noqa: E402
+from race_checkpoints_pkg.track_calib import RingCalibrator, handle_calib   # noqa: E402
 
 LABELS = ['START', 'A', 'B', 'C', 'GOAL']
 DEFAULT_POS = {'START': 0.0, 'A': 0.25, 'B': 0.5, 'C': 0.75, 'GOAL': 0.95}   # same as the page
+# --calib-demo: where the markers REALLY are (fraction of the lap from START); the car "sees" them
+# there, whatever the map says, so "Use learned positions" has something to fix.
+TRUE_REL = {'START': 0.0, 'A': 0.31, 'B': 0.47, 'C': 0.66, 'GOAL': 0.86}
 SEE_AHEAD = 0.03         # a marker is "in view" over this last bit of loop before the car reaches it
 NO_CAMERA = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><rect width="640" height="400"'
              b' fill="#000"/><text x="320" y="200" fill="#aaa" font-family="sans-serif" font-size="26"'
@@ -43,8 +48,10 @@ class Sim:
             'blue_target_x': 0.8, 'blue_min_x': 0.35, 'blue_s_min': 90, 'blue_v_min': 110, 'roi_top': 0.62,
             'record_lane': False}   # race.yaml
 
-    def __init__(self, store, settings, lap_s, park_s, laps):
+    def __init__(self, store, settings, lap_s, park_s, laps, calib_demo=False):
         self.store, self.settings, self.lap_s, self.park_s, self.laps = store, settings, lap_s, park_s, laps
+        self.calib_demo = calib_demo
+        self.calib = RingCalibrator()
         self.base = dict(self.BASE, laps_target=laps, min_lap_s=min(3.0, lap_s / 2))
         self.lock = threading.Lock()
         self.status = {}
@@ -90,7 +97,8 @@ class Sim:
                 self.car = pos['START'] - 0.12          # roll up to Start from a bit behind it
             self.car += (now - self.last_step) / self.lap_s
             for lbl in LABELS:
-                ahead = (pos[lbl] - self.car) % 1.0
+                spot = (pos['START'] + TRUE_REL[lbl]) % 1.0 if self.calib_demo else pos[lbl]
+                ahead = (spot - self.car) % 1.0
                 if ahead <= SEE_AHEAD:
                     visible.add(lbl)
                     self.tracker.on_marker(lbl, now)
@@ -101,6 +109,7 @@ class Sim:
         self.last_step = now
 
         for lbl in visible - self.visible_prev:
+            self.calib.on_marker(lbl, now)       # like the detector's one confirmed sighting per pass
             self.log.append({'t': now, 'label': lbl})
             self.log = self.log[-50:]
         for lbl in visible:
@@ -119,6 +128,7 @@ class Sim:
                             'detector': race_settings.for_node(cfg, 'detector'),
                             'lane': race_settings.for_node(cfg, 'lane')},
                 'lane_view_ok': False,
+                'ring': self.calib.status(now),
             }
 
     def run(self):
@@ -159,6 +169,11 @@ def make_handler(sim, html_path):
                 self._send(404, 'text/plain', b'not found')
 
         def do_POST(self):
+            if self.path.startswith('/calib/'):
+                with sim.lock:
+                    race = sim.status.get('race')
+                code, reply = handle_calib(sim.calib, sim.store, self.path, LABELS, race)
+                return self._send(code, 'application/json', json.dumps(reply).encode())
             if not self.path.startswith(('/layout', '/settings')):
                 return self._send(404, 'text/plain', b'not found')
             n = int(self.headers.get('Content-Length') or 0)
@@ -179,13 +194,15 @@ def main():
     ap.add_argument('--port', type=int, default=8080)
     ap.add_argument('--lap', type=float, default=10.0, help='simulated lap time in seconds')
     ap.add_argument('--park', type=float, default=20.0, help='seconds parked before and after each race')
+    ap.add_argument('--calib-demo', action='store_true',
+                    help='markers are really at other spots than the map shows (try "Use learned positions")')
     ap.add_argument('--laps', type=int, default=3)
     ap.add_argument('--layout', default=os.path.join(HERE, 'gui_test_layout.json'),
                     help='where the test saves marker positions (not the car\'s file)')
     ap.add_argument('--settings', default=os.path.join(HERE, 'gui_test_settings.json'),
                     help='where the test saves race settings (not the car file)')
     a = ap.parse_args()
-    sim = Sim(LayoutStore(a.layout), race_settings.SettingsStore(a.settings), a.lap, a.park, a.laps)
+    sim = Sim(LayoutStore(a.layout), race_settings.SettingsStore(a.settings), a.lap, a.park, a.laps, a.calib_demo)
     threading.Thread(target=sim.run, daemon=True).start()
     html = os.path.join(PKG, 'web', 'index.html')
     server = ThreadingHTTPServer(('127.0.0.1', a.port), make_handler(sim, html))

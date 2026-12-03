@@ -188,6 +188,17 @@ On the GUI's track map you can drag the markers to where they really are on the 
 
 The layout only changes **what the map shows**. It does not affect driving, marker detection or lap timing: the lap manager works purely from which marker the camera sees, in what order.
 
+### Marker calibration (learned from driving)
+
+Instead of placing the markers by hand, the car can learn where they are. On the ring the car drives at a steady speed, so position is time (`track_calib.py`, used by `race_gui_node`):
+
+1. **One circle** = START seen to START seen again. Every marker the detector confirms in between sits `time since START ÷ circle time` of the way round (counterclockwise from START). Each circle adds a sample; positions are averaged (circular mean) over the last 12 circles. Circles that are too long (car stopped, START missed) are ignored.
+2. While driving, the map shows **dashed circles** where the car saw each marker, and the **Marker calibration** panel lists them (percent round from Start, how often seen, spread, and whether the map agrees).
+3. **Use learned positions** (after the race; locked while it runs) moves the map's markers there. START stays where it is on the map: put it in its real spot once (it's at the top right of the ring, next to the entry). Markers never seen keep their spot if it still fits the lap order, otherwise they're spread evenly between their neighbours. **Clear** forgets everything and starts again.
+4. **Live car position:** once a circle has been timed, the car on the map is placed from the last marker it passed plus the time since then. Every marker it passes corrects it, and it disappears if no marker comes for 1.25 circles (car stopped or markers missed). Before the first timed circle the old between-markers estimate is used.
+
+What was learned is kept on the car in `/home/projects/race_config/ring_calib.json` (`calib_file` parameter), so it survives a restart. Try it on a laptop with markers that are "really" elsewhere: `python -I scripts/gui_test_server.py --calib-demo`.
+
 ## Notes
 
 - The container was created with `ROS_DOMAIN_ID=T08`, which is not a number. `~/.bashrc` overrides it to `8`, so interactive shells work. Scripts must `export ROS_DOMAIN_ID=8`.

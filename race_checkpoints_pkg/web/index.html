@@ -75,6 +75,14 @@
   @keyframes pulse { from { r: 26; } to { r: 36; } }
   .cp .ring { fill: none; stroke: var(--accent); stroke-width: 4; stroke-dasharray: 8 6; opacity: 0; }
   #carnote { margin-top: 8px; }
+  #ghosts { pointer-events: none; }
+  .ghost circle { fill: var(--panel); fill-opacity: .55; stroke-width: 4; stroke-dasharray: 6 5; }
+  .ghost text { font-weight: 700; font-size: 17px; text-anchor: middle; dominant-baseline: central; }
+  #calib { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 13.5px; }
+  #calib .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  #calib ul { margin: 6px 0 8px; padding-left: 18px; }
+  #calibmsg { margin-right: auto; font-weight: 500; }
+  #calibmsg.bad { color: var(--bad); } #calibmsg.ok { color: var(--ok); }
 
   /* edit mode */
   .mapbox.editing { outline: 2px dashed var(--accent); outline-offset: 2px; }
@@ -195,10 +203,20 @@
             <rect x="-26" y="-15" width="52" height="30" rx="9" fill="var(--accent)" stroke="var(--panel)" stroke-width="4"/>
             <path d="M 6 -9 L 20 0 L 6 9 Z" fill="var(--panel)"/>
           </g>
+          <g id="ghosts"></g>
           <g id="cps"></g>
         </svg>
       </div>
       <div id="carnote" class="note"></div>
+      <div id="calib" role="region" aria-label="Marker calibration">
+        <div class="row"><b>Marker calibration</b><span id="calibinfo" class="note"></span></div>
+        <ul id="caliblist"></ul>
+        <div class="row">
+          <span id="calibmsg" aria-live="polite"></span>
+          <button id="calibclear" type="button" title="Forget what was learned and start again">Clear</button>
+          <button id="calibapply" type="button" class="primary" title="Move the markers on the map to where the car saw them">Use learned positions</button>
+        </div>
+      </div>
       <ul id="mlist" aria-label="Markers"></ul>
     </section>
 
@@ -364,6 +382,55 @@ function carEstimate(r, visible) {
   return { t: t0 + p * (fb - fa), rate: p < CAP ? (fb - fa) / seg : 0, cap: t0 + CAP * (fb - fa),
            basis: known ? 'from earlier laps' : `assuming a ${lapGuess.toFixed(0)} s lap` };
 }
+
+// Car position from ring calibration (track_calib.py): last marker passed + time since / circle time.
+function ringEstimate(r, ring) {
+  if (!r || r.state !== 'racing' || !ring || !ring.car || !ring.period_s) return null;
+  const t = startT() + ring.car.frac;
+  return { t, rate: 1 / ring.period_s, cap: t + 0.3,
+           note: `Car position from the timed circle (${ring.period_s.toFixed(1)} s per circle, last marker ${pretty(ring.car.from)}).` };
+}
+
+// Learned marker spots (dashed "ghosts" on the map) and the calibration panel.
+let calibBusy = false;
+function renderCalib(ring, r) {
+  const g = $('ghosts'), learned = (ring && ring.learned) || {};
+  g.innerHTML = '';
+  const items = [];
+  for (const lbl of ORDER.slice(1)) {
+    const L = learned[lbl];
+    if (!L) continue;
+    const p = pointAt(startT() + L.frac), col = COLORS[lbl] || 'var(--muted)';
+    const gg = el('g', { class: 'ghost', transform: `translate(${p.x} ${p.y})` }, g);
+    el('circle', { r: 19, stroke: col }, gg);
+    el('text', { fill: col }, gg).textContent = short(lbl);
+    const now = Math.round(rel(lbl) * 100), seen = Math.round(L.frac * 100);
+    items.push(`<li><b style="color:${col}">${pretty(lbl)}</b>: seen ${seen}% round from Start `
+      + `(${L.n}×, ±${Math.max(1, Math.round(L.spread * 100))}%)${Math.abs(now - seen) > 2 ? `, map has ${now}%` : ', matches the map'}</li>`);
+  }
+  $('caliblist').innerHTML = items.join('') || '<li class="none">No markers learned yet.</li>';
+  $('calibinfo').textContent = ring && ring.period_s
+    ? `${ring.circles} circle${ring.circles === 1 ? '' : 's'} timed, ${ring.period_s.toFixed(1)} s per circle. Dashed circles on the map = where the car saw each marker.`
+    : 'Drive at least one full circle (START → START again): the car then learns where it sees each marker.';
+  const racing = !!r && r.state === 'racing';
+  $('calibapply').disabled = calibBusy || racing || !items.length;
+  $('calibapply').title = racing ? 'Locked while the race is running' : 'Move the markers on the map to where the car saw them';
+  $('calibclear').disabled = calibBusy || !(ring && ring.circles);
+}
+function calibMsg(t, cls) { $('calibmsg').textContent = t; $('calibmsg').className = cls || ''; }
+async function calibPost(what) {
+  calibBusy = true;
+  try {
+    const res = await fetch('/calib/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const reply = await res.json();
+    if (!res.ok) return calibMsg(reply.error || 'Failed.', 'bad');
+    if (what === 'apply') { await loadLayout(); calibMsg(`Moved ${reply.moved.map(pretty).join(', ')} to where the car saw them.`, 'ok'); }
+    else calibMsg('Cleared: drive again to learn.', 'ok');
+  } catch { calibMsg('Car not reachable.', 'bad'); }
+  finally { calibBusy = false; }
+}
+$('calibapply').onclick = () => calibPost('apply');
+$('calibclear').onclick = () => calibPost('reset');
 
 function el(tag, attrs, parent) {
   const e = document.createElementNS(ns, tag);
@@ -730,7 +797,7 @@ async function tick() {
   if (view === 'lane' && !s.lane_view_ok) {
     $('camhelp').textContent = 'No lane view: lane detection is not running (start identify.launch.py or race.launch.py).';
   } else if (view === 'lane') {
-    $('camhelp').textContent = 'Tinted pixels = tape the lane finder sees (cyan = white, orange = yellow). Green line = where the line should be, red line = the line being followed. Tune it under Race settings → Lane following.';
+    $('camhelp').textContent = 'Magenta = blue edge tape the car sees. Green line = where the edge should be, red line = the edge being followed (LIMITED = it wanted more than allowed). Tune it under Race settings → Circle following.';
   }
   $('mode').textContent = r ? ({ waiting_for_start: 'waiting for Start', racing: 'racing', finished: 'race finished' }[r.state] || r.state) : 'identify mode';
   $('mode').className = 'pill' + (r && r.state === 'racing' ? ' live' : r && r.state === 'finished' ? ' ok' : '');
@@ -762,11 +829,12 @@ async function tick() {
     c.setAttribute('stroke-dasharray', r && r.next_expected === lbl ? '10 7' : '');
   }
 
-  // estimated car position
-  const est = carEstimate(r, s.visible);
+  // car position: from the timed circle once one has been driven, else estimated between markers
+  const ringEst = ringEstimate(r, s.ring);
+  const est = ringEst || carEstimate(r, s.visible);
   if (est) {
     carTarget = { t: est.t, rate: est.rate, cap: est.cap, at: performance.now() };
-    $('carnote').textContent = `Car position is estimated between markers (${est.basis}).`;
+    $('carnote').textContent = ringEst ? est.note : `Car position is estimated between markers (${est.basis}).`;
   } else if (r && r.state === 'finished') {
     const t = POS[r.last_checkpoint] ?? POS[ORDER[ORDER.length - 1]] ?? 0;
     carTarget = { t, rate: 0, cap: t, at: performance.now() };
@@ -794,6 +862,8 @@ async function tick() {
     $('lap').textContent = '–'; $('elapsed').textContent = '–'; $('best').textContent = '–';
     $('next').textContent = '–'; $('flags').textContent = '';
   }
+
+  renderCalib(s.ring, r);
 
   // log
   $('log').innerHTML = s.log.length ? s.log.map(e =>

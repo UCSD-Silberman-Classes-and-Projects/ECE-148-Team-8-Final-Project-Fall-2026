@@ -27,6 +27,7 @@ from std_msgs.msg import String
 from race_checkpoints_pkg.aruco_util import make_aruco
 from race_checkpoints_pkg import race_settings
 from race_checkpoints_pkg.track_layout import LayoutStore, handle_post
+from race_checkpoints_pkg.track_calib import RingCalibrator, handle_calib
 
 LATCHED_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -51,6 +52,7 @@ class Shared:
         self.layout = None      # LayoutStore, set by the node
         self.settings = None    # race_settings.SettingsStore, set by the node
         self.publish_settings = None   # callable: push the saved settings to the car's nodes
+        self.calib = None       # track_calib.RingCalibrator, set by the node
 
 
 class RaceGui(Node):
@@ -67,6 +69,7 @@ class RaceGui(Node):
             ('jpeg_quality', 70),
             ('layout_file', '/home/projects/race_config/track_layout.json'),
             ('settings_file', '/home/projects/race_config/race_settings.json'),
+            ('calib_file', '/home/projects/race_config/ring_calib.json'),
         ])
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         self.labels = dict(zip([int(i) for i in gp('marker_ids')], [str(s).upper() for s in gp('marker_labels')]))
@@ -90,6 +93,11 @@ class RaceGui(Node):
         self.race_t = 0.0
         self.create_subscription(Image, gp('image_topic'), self.on_image, CAMERA_QOS)
         self.create_subscription(String, '/race/status', self.on_race, 10)
+        # Ring calibration: learns marker spots + the car position from the detector's confirmed sightings
+        shared.calib = RingCalibrator(gp('calib_file'))
+        if shared.calib.load_error:
+            self.get_logger().warn(shared.calib.load_error + ' (starting calibration from scratch)')
+        self.create_subscription(String, '/race/checkpoint', self.on_checkpoint, 10)
 
         # Race settings: saved from the browser, pushed live to lap_manager_node / checkpoint_detector_node
         shared.settings = race_settings.SettingsStore(gp('settings_file'))
@@ -127,6 +135,9 @@ class RaceGui(Node):
             self.detector_settings = json.loads(msg.data)
         except ValueError:
             pass
+
+    def on_checkpoint(self, msg):
+        self.shared.calib.on_marker(msg.data, time.time())
 
     def on_race(self, msg):
         try:
@@ -197,6 +208,7 @@ class RaceGui(Node):
                 'applied': {'lap_manager': race.get('settings') if race else None,
                             'detector': self.detector_settings, 'lane': self.lane_settings},
                 'lane_view_ok': now - self.shared.lane_t < 3.0,
+                'ring': self.shared.calib.status(now),
             }
 
 
@@ -251,6 +263,11 @@ def make_handler(shared, html):
                 pass
 
         def do_POST(self):
+            if self.path.startswith('/calib/'):
+                with shared.lock:
+                    labels, race = shared.status.get('labels', []), shared.status.get('race')
+                code, reply = handle_calib(shared.calib, shared.layout, self.path, labels, race)
+                return self._send(code, 'application/json', json.dumps(reply).encode())
             if not self.path.startswith(('/layout', '/settings')):
                 return self._send(404, 'text/plain', b'not found')
             n = int(self.headers.get('Content-Length') or 0)
