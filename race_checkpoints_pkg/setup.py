@@ -31,6 +31,7 @@ setup(
             'race_gui_node = race_checkpoints_pkg.race_gui_node:main',
             'race_demo_node = race_checkpoints_pkg.race_demo_node:main',
             'lane_detection_node = race_checkpoints_pkg.lane_detection_node:main',
+            'car_control = race_checkpoints_pkg.car_control:main',
         ],
     },
 )

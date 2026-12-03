@@ -31,6 +31,9 @@ class LapTracker:
         self.last_seen = {}     # label -> time of last sighting (accepted or not)
         self.last_event = None  # (label, t) of the last accepted START / checkpoint / GOAL
         self.events = []        # {'t', 'label', 'outcome', 'msg'}
+        self.last_ignored = None  # strict order: {'label', 'waiting_for', 't'} of the last ignored sighting
+        self.seen_n = 0           # every sighting fed in (also repeats), for the GUI's test page
+        self.recent = []          # last sightings: {'n', 'label', 'outcome'}
 
     # ------------------------------------------------------------------ helpers
     def _new_lap(self, t):
@@ -48,6 +51,11 @@ class LapTracker:
         self.events.append({'t': t, 'label': label, 'outcome': outcome, 'msg': msg})
         return outcome
 
+    def _ignore(self, t, label):
+        waiting = self.next_expected()
+        self.last_ignored = {'label': label, 'waiting_for': waiting, 't': t}
+        return self._log(t, label, 'ignored', f'still waiting for {waiting}')
+
     def next_expected(self):
         if self.done:
             return None
@@ -63,6 +71,12 @@ class LapTracker:
     def on_marker(self, label, t):
         """Feed one marker sighting. Returns an outcome string."""
         label = str(label).upper()
+        outcome = self._on_marker(label, t)
+        self.seen_n += 1
+        self.recent = (self.recent + [{'n': self.seen_n, 'label': label, 'outcome': outcome}])[-20:]
+        return outcome
+
+    def _on_marker(self, label, t):
         if self.done:
             return 'ignored_done'
         if label not in self.sequence and label not in (START, GOAL):
@@ -94,7 +108,10 @@ class LapTracker:
             return self._log(t, START, 'too_soon', f'START again after {lap_time:.1f}s (< min_lap_s)')
         if self.strict:                               # keep circling until the expected marker
             self.current['extra_circles'] += 1
-            return self._log(t, START, 'ignored', f'still waiting for {self.next_expected()}')
+            return self._ignore(t, START)
+        if self.sequence and not self.current['checkpoints']:
+            # START shown again before any checkpoint of this lap: a repeat, not a new lap
+            return self._log(t, START, 'repeat_start', 'START again before any checkpoint: same lap, timer keeps running')
         # Goal was missed: close the lap as invalid and carry on.
         self._finish_lap(t, reached_goal=False)
         if self._check_done():
@@ -111,7 +128,7 @@ class LapTracker:
         if lap_time < self.min_lap_s:
             return self._log(t, GOAL, 'too_soon', f'GOAL after only {lap_time:.1f}s (< min_lap_s)')
         if self.strict and self.next_expected() != GOAL:
-            return self._log(t, GOAL, 'ignored', f'still waiting for {self.next_expected()}')
+            return self._ignore(t, GOAL)
         self._finish_lap(t, reached_goal=True)
         self.last_event = (GOAL, t)
         if self._check_done():
@@ -124,7 +141,7 @@ class LapTracker:
         cur = self.current
         seen = [c['label'] for c in cur['checkpoints']]
         if self.strict and label != self.next_expected():
-            return self._log(t, label, 'ignored', f'still waiting for {self.next_expected()}')
+            return self._ignore(t, label)
         if label in seen:
             cur['duplicates'] += 1
             return self._log(t, label, 'duplicate', f'{label} already counted in lap {cur["lap"]}')
@@ -203,6 +220,7 @@ class LapTracker:
                 'checkpoints': [c['label'] for c in self.current['checkpoints']],
                 'flags': self.current['out_of_order'],
                 'extra_circles': self.current['extra_circles'],
+                'invalid': bool(self.current['out_of_order']),
             }
         return {
             'state': 'finished' if self.done else ('racing' if self.started else 'waiting_for_start'),
@@ -211,6 +229,10 @@ class LapTracker:
             'next_expected': self.next_expected(),
             'sequence': list(self.sequence),
             'strict': self.strict,
+            'seen_n': self.seen_n,
+            'recent': list(self.recent),
+            'last_ignored': (dict(self.last_ignored, age_s=round(now - self.last_ignored['t'], 1))
+                             if self.last_ignored and self.current is not None else None),
             'last_checkpoint': self.last_event[0] if self.last_event else None,
             'since_last_s': round(now - self.last_event[1], 2) if self.last_event else None,
             'segment_avg_s': self.segment_averages(),

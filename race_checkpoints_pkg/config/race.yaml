@@ -25,8 +25,7 @@ lap_manager_node:
     strict_order: true       # only the next marker counts; others ignored, car keeps circling (GUI: Strict order)
     checkpoints: [A, B, C]   # needed between START and GOAL (GUI: Use checkpoint A/B/C, live)
 
-# White + yellow lane detection (replaces the class lane_detection_node in race.launch.py).
-# The values marked "live" can be changed in the GUI (Race settings -> Lane following).
+# Our lane detection: blue-edge circle following (replaces the class lane_detection_node in race.launch.py).
 lane_detection_node:
   ros__parameters:
     # Circle following on the indoor roundabout: follow the blue outer edge, always turning left.

@@ -28,12 +28,18 @@ SPEC = [
     {'key': 'strict_order', 'node': 'lap_manager', 'group': 'Lap timer', 'type': 'bool',
      'label': 'Strict order', 'unit': '',
      'help': 'Only the next marker counts; others are ignored and the car keeps circling until it sees it.'},
+    {'key': 'motors_off', 'node': 'lap_manager', 'group': 'Lap timer', 'type': 'bool',
+     'label': 'Motors off (bench test)', 'unit': '',
+     'help': 'Laps, flags and times work as normal, but the throttle stays at zero: hold markers up to a parked car.'},
     {'key': 'use_a', 'node': 'lap_manager', 'group': 'Lap timer', 'type': 'bool',
      'label': 'Use checkpoint A', 'unit': '', 'help': 'Off: a lap does not need A (turn all three off for Start -> Goal only).'},
     {'key': 'use_b', 'node': 'lap_manager', 'group': 'Lap timer', 'type': 'bool',
      'label': 'Use checkpoint B', 'unit': '', 'help': 'Off: a lap does not need B.'},
     {'key': 'use_c', 'node': 'lap_manager', 'group': 'Lap timer', 'type': 'bool',
      'label': 'Use checkpoint C', 'unit': '', 'help': 'Off: a lap does not need C.'},
+    {'key': 'auto_place', 'node': 'gui', 'group': 'Markers', 'type': 'bool',
+     'label': 'Move map markers automatically', 'unit': '',
+     'help': 'After every timed circle the map markers move to where the car saw them. Off: the map stays as it is.'},
     {'key': 'min_area_frac', 'node': 'detector', 'group': 'Markers', 'type': 'float', 'min': 0.0001, 'max': 0.25, 'scale': 100,
      'label': 'Min marker size', 'unit': '% of frame', 'help': 'Raise it if markers count from too far away.'},
     {'key': 'confirm_frames', 'node': 'detector', 'group': 'Markers', 'type': 'int', 'min': 1, 'max': 20,
@@ -110,7 +116,7 @@ def validate(values):
 
 
 def for_node(values, node):
-    """The subset of values that one node ('lap_manager', 'detector' or 'lane') uses."""
+    """The subset of values that one node ('lap_manager', 'detector', 'lane' or 'gui') uses."""
     return {k: v for k, v in values.items() if k in BY_KEY and BY_KEY[k]['node'] == node}
 
 

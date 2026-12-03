@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pre-arranged tests · Team 8</title>
+<style>
+  /* Same pit-wall look as the race monitor */
+  :root {
+    color-scheme: dark;
+    --ground: #0c0f14; --panel: #141920; --panel2: #1b212a; --panel3: #232a35;
+    --line: #262d38; --line2: #364051; --text: #edf0f4; --muted: #9da7b6;
+    --accent: #ffd23c; --accent-ink: #1d1700; --accent-soft: rgba(255, 210, 60, .11);
+    --ok: #4ad88a; --bad: #ff6159; --bad-solid: #d63a3a; --warn: #ffb547;
+    --start: #ff9f1c; --a: #4aa8ff; --b: #2fcf7a; --c: #d46ae0; --goal: #f25c5c;
+    --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace;
+    --ease: cubic-bezier(.22, 1, .36, 1);
+  }
+  * { box-sizing: border-box; }
+  html { scrollbar-color: var(--line2) var(--ground); }
+  body { margin: 0; background: var(--ground); color: var(--text); font: 14.5px/1.5 var(--font);
+         -webkit-font-smoothing: antialiased; caret-color: var(--accent); }
+  ::selection { background: var(--accent); color: var(--accent-ink); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+       stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; }
+  header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+           padding: 10px 24px; background: rgba(12, 15, 20, .88); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 12px; margin-right: auto; }
+  .mark { display: grid; grid-template-columns: repeat(5, 6px); gap: 2px; }
+  .mark i { height: 18px; border-radius: 2px; }
+  h1 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; margin: 0; }
+  header a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px; color: var(--muted);
+             font-weight: 550; font-size: 13.5px; text-decoration: none; transition: background-color .15s, color .15s; }
+  header a:hover { color: var(--text); background: var(--panel2); }
+  #conn { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px; font-size: 13px; font-weight: 550;
+          background: var(--panel2); border: 1px solid var(--line); color: var(--muted); }
+  #conn::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  #conn.ok { color: var(--ok); } #conn.bad { color: var(--bad); }
+  main { max-width: 1060px; margin: 0 auto; padding: 24px 24px 48px; display: grid; gap: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 20px 22px; }
+  h2 { font-size: 16px; font-weight: 650; margin: 0 0 10px; letter-spacing: -.005em; }
+  .note { font-size: 13.5px; color: var(--muted); }
+  button { font: inherit; font-size: 13.5px; font-weight: 600; padding: 7px 14px; border-radius: 8px; cursor: pointer;
+           border: 1px solid var(--line2); background: var(--panel3); color: var(--text);
+           transition: background-color .15s, border-color .15s, transform .1s; }
+  button:hover:not(:disabled) { background: #2b3441; border-color: #4a5568; }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.primary:hover:not(:disabled) { background: #ffdc66; border-color: #ffdc66; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grow { margin-right: auto; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); } .warnc { color: var(--warn); }
+
+  /* set up */
+  #rules { font-size: 14px; color: var(--text); padding: 10px 14px; border-radius: 10px; background: var(--panel2);
+           border: 1px solid var(--line); margin: 0 0 12px; }
+  #rules b { font-weight: 650; }
+  #setup ul { margin: 0 0 14px; padding-left: 20px; display: grid; gap: 4px; }
+  #setup ul b { color: var(--text); font-weight: 600; }
+
+  /* active test */
+  #active[hidden] { display: none; }
+  #active { border-color: rgba(255, 210, 60, .45); box-shadow: 0 0 0 1px rgba(255, 210, 60, .2), 0 18px 40px -24px rgba(0, 0, 0, .8); }
+  #atitle { font-size: 24px; font-weight: 700; letter-spacing: -.02em; margin: 0 0 2px; }
+  #aexpect { margin: 0; }
+  .steps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(54px, 1fr); gap: 6px; margin: 20px 0 16px; overflow-x: auto; }
+  .step { text-align: center; font: 700 24px/1 var(--mono); color: var(--muted); padding-bottom: 2px; }
+  .step::before { content: ""; display: block; height: 10px; border-radius: 3px; margin-bottom: 10px; background: var(--panel3);
+                  transition: background-color .25s var(--ease); }
+  .step small { display: block; font: 500 11.5px/1.3 var(--font); color: var(--muted); margin-top: 6px; }
+  .step.now { color: var(--accent); }
+  .step.now::before { background: transparent; box-shadow: inset 0 0 0 2px var(--accent); animation: beat 1s ease-in-out infinite alternate; }
+  .step.done { color: var(--text); }
+  .step.done::before { background: var(--m, var(--ok)); }
+  @keyframes beat { from { opacity: 1; } to { opacity: .3; } }
+  #instr { font-size: 22px; font-weight: 700; letter-spacing: -.01em; margin: 0 0 2px; }
+  #wait { font-size: 14px; color: var(--warn); min-height: 1.5em; margin: 0; font-variant-numeric: tabular-nums; }
+  #live { font-size: 14px; margin: 10px 0 2px; }
+  #seen { font-size: 13px; color: var(--muted); margin: 0; }
+  #verdict:empty, #vtext:empty { display: none; }
+  #verdict { display: inline-block; margin: 16px 0 4px; padding: 4px 14px; border-radius: 8px; font: 700 22px/1.3 var(--mono); letter-spacing: .04em; }
+  #verdict.ok { color: #06240f; background: var(--ok); } #verdict.bad { color: #fff; background: var(--bad-solid); }
+  #vtext { margin: 4px 0 0; color: var(--text); }
+  #active .bar { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+  details { margin-top: 14px; }
+  summary { cursor: pointer; color: var(--muted); font-size: 13.5px; }
+  summary:hover { color: var(--text); }
+  .sim { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .sim button { min-width: 48px; font-family: var(--mono); font-weight: 700; }
+
+  /* test list */
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: left; padding: 10px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 12.5px; font-weight: 550; color: var(--muted); border-top: 0; }
+  td:first-child { font-weight: 600; white-space: nowrap; }
+  td.res { min-width: 64px; font: 700 13px var(--mono); letter-spacing: .04em; }
+  td:last-child { text-align: right; }
+  .seq { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; color: var(--muted); }
+  tr.active td { background: var(--accent-soft); }
+  tbody tr { transition: background-color .15s; }
+  tbody tr:hover td { background: rgba(255, 255, 255, .025); }
+  textarea { width: 100%; min-height: 140px; font: 12.5px/1.5 var(--mono); margin-top: 12px; resize: vertical;
+             background: var(--panel2); color: var(--text); border: 1px solid var(--line2); border-radius: 10px; padding: 10px 12px; }
+  @media (max-width: 760px) {
+    header, main { padding-left: 14px; padding-right: 14px; }
+    th:nth-child(3), td:nth-child(3) { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="mark" aria-hidden="true"><i style="background:var(--start)"></i><i style="background:var(--a)"></i><i style="background:var(--b)"></i><i style="background:var(--c)"></i><i style="background:var(--goal)"></i></div>
+    <h1>Pre-arranged tests</h1>
+  </div>
+  <span id="conn" class="note">connecting…</span>
+  <a href="/"><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg>Race monitor</a>
+</header>
+<main>
+  <section class="card" id="setup" aria-label="Setup">
+    <h2>Set up</h2>
+    <p id="rules" class="note">–</p>
+    <ul class="note">
+      <li>These tests expect <b>Strict order off</b> (a wrong sequence makes the lap <i>invalid</i>). The final demo uses it <b>on</b>.</li>
+      <li><b>Motors off</b> keeps the car still while you hold markers up to the camera.</li>
+      <li>Hold each marker in front of the camera until it ticks off, then take it away. Wait for the countdown before the next one:
+          the same marker within <span class="cd">3</span> s counts once, and FINISH within <span class="sl">3</span> s of START is ignored.</li>
+    </ul>
+    <div class="bar">
+      <span id="setupmsg" class="grow note" aria-live="polite"></span>
+      <button id="restore" type="button" title="Strict order on, motors on: back to the final demo setup">Restore demo settings</button>
+      <button id="prepare" type="button" class="primary">Prepare for testing</button>
+    </div>
+  </section>
+
+  <section class="card" id="active" hidden aria-live="polite" aria-label="Test in progress">
+    <p id="atitle"></p>
+    <p class="note" id="aexpect"></p>
+    <div class="steps" id="steps"></div>
+    <p id="instr"></p>
+    <p id="wait"></p>
+    <p id="live"></p>
+    <p id="seen"></p>
+    <p id="verdict"></p>
+    <p id="vtext" class="note"></p>
+    <div class="bar">
+      <span class="grow"></span>
+      <button id="cancel" type="button">Cancel test</button>
+      <button id="check" type="button">Check result now</button>
+      <button id="nextbtn" type="button" class="primary" hidden>Next test</button>
+    </div>
+    <details id="simbox">
+      <summary>No markers at hand? Simulate them (results are marked "simulated")</summary>
+      <div class="sim" id="sim"></div>
+    </details>
+  </section>
+
+  <section class="card" aria-label="Tests">
+    <div class="bar"><h2 class="grow">Tests</h2>
+      <button id="clearres" type="button">Clear results</button>
+    </div>
+    <table>
+      <thead><tr><th>Test</th><th>Markers</th><th>Expected result</th><th>Result</th><th></th></tr></thead>
+      <tbody id="list"></tbody>
+    </table>
+  </section>
+
+  <section class="card" aria-label="Copy results">
+    <div class="bar"><h2 class="grow">Results for the testing document</h2><button id="copy" type="button" class="primary">Copy as Markdown</button></div>
+    <p class="note" style="margin:0">The table in the document's format with the <i>Our result</i> column filled in.</p>
+    <textarea id="md" readonly aria-label="Results as Markdown"></textarea>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const NAME = { S: 'START', A: 'A', B: 'B', C: 'C', F: 'GOAL' };
+const SHOW = { START: 'START', GOAL: 'FINISH', A: 'A', B: 'B', C: 'C' };
+const fmt = s => s == null ? '–' : s.toFixed(2) + ' s';
+// ---------------------------------------------------------------- the tests (ECE 148 testing document)
+// check(r, seen) -> [pass, text]; seen = [{label, outcome}] in the order the lap manager got them
+const TESTS = [
+  { id: 'correct', name: 'Correct lap', seq: 'S A B C F', expect: 'Valid lap; one lap time recorded.',
+    check: r => r.laps.length === 1 && r.laps[0].valid
+      ? [true, `Valid lap, lap time ${fmt(r.laps[0].lap_time_s)}.`] : [false, lapsText(r)] },
+  { id: 'skipA', name: 'Skip A', seq: 'S B C F', expect: 'Invalid when B appears; no valid lap time.',
+    check: (r, seen) => invalidAt(r, seen, 'B', 'B reached before A') },
+  { id: 'skipB', name: 'Skip B', seq: 'S A C F', expect: 'Invalid when C appears.',
+    check: (r, seen) => invalidAt(r, seen, 'C', 'C reached before B') },
+  { id: 'skipC', name: 'Skip C', seq: 'S A B F', expect: 'Invalid when FINISH appears.',
+    check: (r, seen) => {
+      const f = seen.find(e => e.label === 'GOAL');
+      const ok = f && /lap_finished|race_finished/.test(f.outcome) && r.laps.length === 1 && !r.laps[0].valid && !r.best_valid_lap;
+      return [!!ok, ok ? `Invalid when FINISH appeared (missing C); no valid lap time.` : lapsText(r, f)];
+    } },
+  { id: 'wrong', name: 'Wrong order', seq: 'S B A C F', expect: 'Invalid; showing A afterward does not repair the attempt.',
+    check: (r, seen) => {
+      const b = seen.find(e => e.label === 'B');
+      const ok = b && b.outcome === 'out_of_order' && r.laps.length === 1 && !r.laps[0].valid && !r.best_valid_lap;
+      return [!!ok, ok ? `Invalid when B appeared; A afterwards did not repair it, lap ended invalid (${r.laps[0].out_of_order.join('; ')}).` : lapsText(r, b)];
+    } },
+  { id: 'finish', name: 'Finish immediately', seq: 'S F', expect: 'Invalid because checkpoints are missing.',
+    check: (r, seen) => {
+      const f = seen.find(e => e.label === 'GOAL');
+      if (f && f.outcome === 'too_soon') return [false, 'FINISH was shown within the shortest lap time and ignored: show it a little later.'];
+      const ok = r.laps.length === 1 && !r.laps[0].valid;
+      return [ok, ok ? `Invalid: missing ${r.laps[0].missing.map(x => SHOW[x] || x).join(', ')}.` : lapsText(r, f)];
+    } },
+  { id: 'nostart', name: 'No START', seq: 'A B C F', expect: 'No lap begins and no lap time is recorded.',
+    check: r => {
+      const ok = r.state === 'waiting_for_start' && r.laps.length === 0 && !r.current;
+      return [ok, ok ? 'No lap began, no lap time recorded (markers before START are ignored).' : lapsText(r)];
+    } },
+  { id: 'nofinish', name: 'No FINISH', seq: 'S A B C', expect: 'Waits for FINISH; does not report a completed lap.',
+    check: r => {
+      const ok = r.laps.length === 0 && r.current && r.next_expected === 'GOAL';
+      return [!!ok, ok ? `Waiting for FINISH (lap ${r.current.lap} open, A-B-C seen); no completed lap.` : lapsText(r)];
+    } },
+  { id: 'repeat', name: 'Repeated markers', seq: 'S S A A B C F',
+    expect: 'Valid lap; repeated current markers do not advance the sequence or restart the timer.',
+    check: (r, seen) => {
+      const s2 = seen.filter(e => e.label === 'START')[1], a2 = seen.filter(e => e.label === 'A')[1];
+      const notRestart = s2 && ['debounced', 'repeat_start', 'too_soon'].includes(s2.outcome);
+      const notAdvance = a2 && ['debounced', 'duplicate'].includes(a2.outcome);
+      const ok = notRestart && notAdvance && r.laps.length === 1 && r.laps[0].valid;
+      return [!!ok, ok ? `Valid lap (${fmt(r.laps[0].lap_time_s)}); the 2nd START (${s2.outcome}) did not restart the timer, the 2nd A (${a2.outcome}) did not advance.`
+                       : lapsText(r) + (s2 ? ` 2nd START: ${s2.outcome}.` : '') + (a2 ? ` 2nd A: ${a2.outcome}.` : '')];
+    } },
+  { id: 'twolaps', name: 'Two consecutive laps', seq: 'S A B C F S A B C F', expect: 'Two separate completed laps and lap times.',
+    check: r => {
+      const ok = r.laps.length === 2 && r.laps.every(l => l.valid);
+      return [ok, ok ? `Two valid laps: ${fmt(r.laps[0].lap_time_s)} and ${fmt(r.laps[1].lap_time_s)}.` : lapsText(r)];
+    } },
+];
+function lapsText(r, ev) {
+  const laps = r.laps.length ? r.laps.map(l => `lap ${l.lap} ${l.valid ? 'valid' : 'invalid'} ${fmt(l.lap_time_s)}`).join(', ') : 'no completed lap';
+  return `Got: ${laps}` + (r.current ? `, lap ${r.current.lap} still open` : '') + (ev ? ` (${SHOW[ev.label] || ev.label}: ${ev.outcome})` : '') + '.';
+}
+function invalidAt(r, seen, label, flag) {
+  const e = seen.find(x => x.label === label);
+  const ok = e && e.outcome === 'out_of_order' && r.laps.length === 1 && !r.laps[0].valid && !r.best_valid_lap;
+  return [!!ok, ok ? `Invalid when ${label} appeared (${flag}); lap ended at FINISH as invalid, no valid lap time.` : lapsText(r, e)];
+}
+
+// ---------------------------------------------------------------- state
+let status = null, settings = null;
+let results = JSON.parse(localStorage.getItem('prearranged_results') || '{}');
+let run = null;     // {test, steps:[label], idx, seen:[], simulated, lastAt, doneAt, checked}
+const save = () => localStorage.setItem('prearranged_results', JSON.stringify(results));
+
+async function poll() {
+  try {
+    status = await (await fetch('/status.json', { cache: 'no-store' })).json();
+    $('conn').textContent = status.race ? 'lap timer running' : 'lap timer not running';
+    $('conn').className = status.race ? 'ok' : 'bad';
+  } catch (e) { status = null; $('conn').textContent = 'car not answering'; $('conn').className = 'bad'; }
+  renderRules(); tickRun(); renderList();
+}
+async function loadSettings() {
+  try { settings = await (await fetch('/settings', { cache: 'no-store' })).json(); } catch (e) { settings = null; }
+}
+function cfg(key) {
+  const a = status && status.applied && status.applied.lap_manager;
+  if (a && key in a) return a[key];
+  return settings && settings.values ? settings.values[key] : undefined;
+}
+function renderRules() {
+  const r = status && status.race;
+  if (!r) { $('rules').innerHTML = 'The lap timer is not running: start the car from <b>Car control</b> first.'; return; }
+  const strict = cfg('strict_order'), motors = cfg('motors_off');
+  $('rules').innerHTML = `Now: <b class="${strict ? 'bad' : 'ok'}">Strict order ${strict ? 'ON' : 'off'}</b> · `
+    + `<b class="${motors ? 'ok' : 'warnc'}">Motors ${motors ? 'off (car stays still)' : 'ON: the car drives after START'}</b> · `
+    + `checkpoints ${['A', 'B', 'C'].filter(c => cfg('use_' + c.toLowerCase())).join(', ') || 'none'} · laps ${cfg('laps_target') ?? '–'}`;
+  document.querySelectorAll('.cd').forEach(e => e.textContent = cfg('cooldown_s') ?? 3);
+  document.querySelectorAll('.sl').forEach(e => e.textContent = cfg('min_lap_s') ?? 3);
+}
+async function postSettings(values, msg) {
+  try {
+    const res = await fetch('/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values }) });
+    const r = await res.json(); if (!res.ok) throw new Error(r.error || res.status);
+    $('setupmsg').textContent = msg; $('setupmsg').className = 'grow note ok';
+  } catch (e) { $('setupmsg').textContent = 'Could not save: ' + e.message; $('setupmsg').className = 'grow note bad'; }
+  await loadSettings();
+}
+$('prepare').onclick = () => postSettings({ strict_order: false, motors_off: true, wait_for_start: true, use_a: true, use_b: true,
+                                             use_c: true, laps_target: 50 }, 'Ready: strict order off, motors off, A/B/C on, 50 laps.');
+$('restore').onclick = () => postSettings({ strict_order: true, motors_off: false }, 'Demo settings: strict order on, motors on.');
+
+// ---------------------------------------------------------------- running a test
+async function startTest(t) {
+  if (!status || !status.race) { alert('The lap timer is not running: start the car from Car control first.'); return; }
+  if (cfg('strict_order')) { if (!confirm('Strict order is ON, but these tests expect it off. Run anyway?')) return; }
+  if (!cfg('motors_off') && !confirm('Motors are ON: the car will drive after START. Continue?')) return;
+  const res = await fetch('/race/new', { method: 'POST' });
+  if (!res.ok) { alert('Could not start a new race.'); return; }
+  run = { test: t, steps: t.seq.split(' ').map(m => NAME[m]), idx: 0, seen: [], simulated: false,
+          lastAt: 0, doneAt: 0, checked: false, ready: false, stepOut: [] };
+  $('active').hidden = false; $('verdict').textContent = ''; $('vtext').textContent = ''; $('nextbtn').hidden = true;
+  $('atitle').textContent = `${TESTS.indexOf(t) + 1}. ${t.name}`;
+  $('aexpect').textContent = 'Expected: ' + t.expect;
+  $('sim').innerHTML = '';
+  for (const m of ['S', 'A', 'B', 'C', 'F']) {
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = m; b.title = 'Simulate ' + SHOW[NAME[m]];
+    b.onclick = () => simulate(NAME[m]); $('sim').appendChild(b);
+  }
+  renderSteps(); $('active').scrollIntoView({ behavior: 'smooth' });
+}
+async function simulate(label) {
+  run && (run.simulated = true);
+  await fetch('/race/marker', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) });
+  poll();
+}
+function renderSteps() {
+  $('steps').innerHTML = run.steps.map((l, i) => `<div class="step ${i < run.idx ? 'done' : i === run.idx ? 'now' : ''}" style="--m:var(--${{ START: 'start', GOAL: 'goal' }[l] || l.toLowerCase()})">`
+    + `${l === 'GOAL' ? 'F' : l === 'START' ? 'S' : l}<small>${i < run.idx ? (run.stepOut[i] || 'seen').replace(/_/g, ' ') : SHOW[l]}</small></div>`).join('');
+}
+function tickRun() {
+  if (!run || !status) return;
+  const r = status.race;
+  if (!r) return;
+  if (!run.ready) {                                   // wait for the fresh race (counter back at 0)
+    if (r.state === 'waiting_for_start' && r.seen_n === 0) run.ready = true; else { $('instr').textContent = 'Starting a fresh race…'; return; }
+  }
+  for (const e of r.recent) {                          // new sightings since the test began
+    if (e.n <= run.seen.length) continue;
+    run.seen.push(e); run.lastAt = Date.now();
+    if (run.idx < run.steps.length && e.label === run.steps[run.idx]) run.stepOut[run.idx++] = e.outcome;
+  }
+  renderSteps();
+  const left = 3.5 - (Date.now() - run.lastAt) / 1000;
+  if (run.idx < run.steps.length) {
+    const next = run.steps[run.idx];
+    $('instr').textContent = `Show ${SHOW[next]} now` + (run.idx === 0 ? '' : ` (${run.idx} of ${run.steps.length} done)`);
+    $('wait').textContent = run.lastAt && left > 0 ? `Take the last marker away and wait ${left.toFixed(1)} s…` : '';
+    const sb = [...$('sim').children]; sb.forEach(b => b.classList.toggle('primary', NAME[b.textContent] === next));
+  } else {
+    $('instr').textContent = 'All markers shown.'; $('wait').textContent = '';
+    if (!run.doneAt) run.doneAt = Date.now();
+    if (!run.checked && Date.now() - run.doneAt > 1500) check();
+  }
+  $('live').innerHTML = liveText(r);
+  $('seen').textContent = run.seen.length ? 'Lap timer got: ' + run.seen.map(e => `${SHOW[e.label] || e.label} (${e.outcome.replace(/_/g, ' ')})`).join(' → ') : '';
+}
+function liveText(r) {
+  const c = r.current;
+  if (r.state === 'waiting_for_start') return 'Lap timer: <b>waiting for START</b>';
+  if (c && c.invalid) return `Lap timer: <b class="bad">lap ${c.lap} INVALID</b> (${c.flags.join(' · ')})`;
+  if (c) return `Lap timer: lap ${c.lap} running ${fmt(c.elapsed_s)}, next ${SHOW[r.next_expected] || r.next_expected}`;
+  const l = r.laps[r.laps.length - 1];
+  return l ? `Lap timer: lap ${l.lap} finished <b class="${l.valid ? 'ok' : 'bad'}">${l.valid ? 'VALID' : 'INVALID'}</b> ${fmt(l.lap_time_s)}` : '';
+}
+function check() {
+  if (!run || !status || !status.race) return;
+  const [pass, text] = run.test.check(status.race, run.seen);
+  run.checked = true;
+  const full = text + (run.simulated ? ' (simulated markers)' : '');
+  results[run.test.id] = { pass, text: full, at: Date.now() };
+  save();
+  $('verdict').textContent = pass ? 'PASS' : 'FAIL'; $('verdict').className = pass ? 'ok' : 'bad';
+  $('vtext').textContent = full;
+  const i = TESTS.indexOf(run.test);
+  $('nextbtn').hidden = i >= TESTS.length - 1;
+  renderList();
+}
+$('check').onclick = check;
+$('cancel').onclick = () => { run = null; $('active').hidden = true; renderList(); };
+$('nextbtn').onclick = () => { const i = TESTS.indexOf(run.test); startTest(TESTS[i + 1]); };
+$('clearres').onclick = () => { if (confirm('Clear all test results?')) { results = {}; save(); renderList(); } };
+
+// ---------------------------------------------------------------- list + markdown
+function renderList() {
+  $('list').innerHTML = TESTS.map((t, i) => {
+    const res = results[t.id];
+    return `<tr class="${run && run.test === t ? 'active' : ''}"><td>${i + 1}. ${t.name}</td>`
+      + `<td class="seq">${t.seq.replace(/ /g, ' → ')}</td><td>${t.expect}</td>`
+      + `<td class="res ${res ? (res.pass ? 'ok' : 'bad') : ''}" title="${res ? res.text.replace(/"/g, '&quot;') : ''}">${res ? (res.pass ? 'PASS' : 'FAIL') : '–'}</td>`
+      + `<td><button type="button" data-i="${i}">${res ? 'Run again' : 'Run'}</button></td></tr>`;
+  }).join('');
+  $('list').querySelectorAll('button').forEach(b => b.onclick = () => startTest(TESTS[+b.dataset.i]));
+  $('md').value = markdown();
+}
+function markdown() {
+  const rows = TESTS.map(t => {
+    const res = results[t.id];
+    const our = res ? `${res.pass ? 'PASS' : 'FAIL'}: ${res.text}` : '';
+    return `| ${t.name} | ${t.seq.replace(/ /g, ' → ')} | ${t.expect} | ${our.replace(/\|/g, '/')} |`;
+  });
+  return ['| Test | Markers to present | Expected result | Our result |', '| :---- | :---- | :---- | :---- |', ...rows].join('\n');
+}
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText($('md').value); $('copy').textContent = 'Copied'; }
+  catch (e) { $('md').select(); document.execCommand('copy'); $('copy').textContent = 'Copied'; }
+  setTimeout(() => $('copy').textContent = 'Copy as Markdown', 1500);
+};
+loadSettings().then(poll); setInterval(poll, 500); setInterval(loadSettings, 3000);
+</script>
+</body>
+</html>

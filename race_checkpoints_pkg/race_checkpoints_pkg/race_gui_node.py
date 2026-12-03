@@ -53,6 +53,8 @@ class Shared:
         self.settings = None    # race_settings.SettingsStore, set by the node
         self.publish_settings = None   # callable: push the saved settings to the car's nodes
         self.calib = None       # track_calib.RingCalibrator, set by the node
+        self.send_command = None   # callable(str): 'new_race' / 'stop' to lap_manager_node
+        self.simulate_marker = None   # callable(label): publish on /race/checkpoint (test page)
 
 
 class RaceGui(Node):
@@ -107,6 +109,11 @@ class RaceGui(Node):
             self.get_logger().warn(shared.settings.load_error + ' (using race.yaml values)')
         self.settings_pub = self.create_publisher(String, race_settings.SETTINGS_TOPIC, LATCHED_QOS)
         shared.publish_settings = self.publish_settings
+        self.cmd_pub = self.create_publisher(String, '/race/command', 10)
+        shared.send_command = lambda cmd: self.cmd_pub.publish(String(data=cmd))
+        # test page "Simulate" buttons: a marker sighting as if the detector had seen it
+        self.sim_pub = self.create_publisher(String, '/race/checkpoint', 10)
+        shared.simulate_marker = lambda lbl: self.sim_pub.publish(String(data=lbl))
         self.detector_settings = None
         self.lane_settings = None
         self.create_subscription(String, race_settings.DETECTOR_ECHO_TOPIC, self.on_detector_settings, LATCHED_QOS)
@@ -138,11 +145,15 @@ class RaceGui(Node):
         except ValueError:
             pass
 
+    def auto_place_now(self):
+        """GUI setting 'Move map markers automatically' (saved value), else the auto_place parameter."""
+        return bool(self.shared.settings.get()['values'].get('auto_place', self.auto_place))
+
     def on_checkpoint(self, msg):
         calib = self.shared.calib
         before = calib.version
         calib.on_marker(msg.data, time.time())
-        if self.auto_place and calib.version != before:          # a circle was just timed
+        if self.auto_place_now() and calib.version != before:    # a circle was just timed
             labels = [self.labels[k] for k in sorted(self.labels)]
             code, reply = apply_learned(calib, self.shared.layout, labels)
             if code == 200 and reply.get('moved'):
@@ -217,13 +228,14 @@ class RaceGui(Node):
                 'settings_version': self.shared.settings.version,
                 # what the car's nodes are actually using right now (None = node not running)
                 'applied': {'lap_manager': race.get('settings') if race else None,
-                            'detector': self.detector_settings, 'lane': self.lane_settings},
+                            'detector': self.detector_settings, 'lane': self.lane_settings,
+                            'gui': {'auto_place': self.auto_place_now()}},
                 'lane_view_ok': now - self.shared.lane_t < 3.0,
                 'ring': self.shared.calib.status(now),
             }
 
 
-def make_handler(shared, html):
+def make_handler(shared, html, web_dir):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -239,6 +251,9 @@ def make_handler(shared, html):
         def do_GET(self):
             if self.path in ('/', '/index.html'):
                 self._send(200, 'text/html; charset=utf-8', html)
+            elif self.path.split('?')[0] in ('/tests', '/tests.html'):
+                with open(os.path.join(web_dir, 'tests.html'), 'rb') as f:   # pre-arranged tests page
+                    self._send(200, 'text/html; charset=utf-8', f.read())
             elif self.path.startswith('/status.json'):
                 with shared.lock:
                     body = json.dumps(shared.status).encode()
@@ -274,6 +289,28 @@ def make_handler(shared, html):
                 pass
 
         def do_POST(self):
+            if self.path.split('?')[0] == '/race/marker':
+                n = int(self.headers.get('Content-Length') or 0)
+                try:
+                    lbl = str(json.loads(self.rfile.read(min(n, 1000)) or b'{}').get('label', '')).upper()
+                except ValueError:
+                    lbl = ''
+                with shared.lock:
+                    labels = shared.status.get('labels', [])
+                if lbl not in labels:
+                    return self._send(400, 'application/json', json.dumps({'error': f'unknown marker {lbl!r}'}).encode())
+                shared.simulate_marker(lbl)
+                return self._send(200, 'application/json', json.dumps({'ok': True, 'label': lbl}).encode())
+            if self.path.startswith('/race/'):
+                cmd = {'/race/new': 'new_race', '/race/stop': 'stop'}.get(self.path.split('?')[0])
+                if cmd is None:
+                    return self._send(404, 'text/plain', b'not found')
+                with shared.lock:
+                    running = shared.status.get('race') is not None
+                if not running:
+                    return self._send(409, 'application/json', b'{"error": "The lap timer is not running."}')
+                shared.send_command(cmd)
+                return self._send(200, 'application/json', json.dumps({'ok': True, 'command': cmd}).encode())
             if self.path.startswith('/calib/'):
                 with shared.lock:
                     labels, race = shared.status.get('labels', []), shared.status.get('race')
@@ -300,10 +337,11 @@ def main(args=None):
     rclpy.init(args=args)
     shared = Shared()
     node = RaceGui(shared)
-    html_path = os.path.join(get_package_share_directory('race_checkpoints_pkg'), 'web', 'index.html')
+    web_dir = os.path.join(get_package_share_directory('race_checkpoints_pkg'), 'web')
+    html_path = os.path.join(web_dir, 'index.html')
     with open(html_path, 'rb') as f:
         html = f.read()
-    server = ThreadingHTTPServer(('0.0.0.0', node.port), make_handler(shared, html))
+    server = ThreadingHTTPServer(('0.0.0.0', node.port), make_handler(shared, html, web_dir))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     node.get_logger().info(f'GUI running: open http://ucsdrobocar-148-08.local:{node.port} '

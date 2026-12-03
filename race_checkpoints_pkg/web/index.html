@@ -5,106 +5,199 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Team 8 Race Monitor</title>
 <style>
+  /* Pit wall: a trackside timing screen. Asphalt ground, tabular lap times, marker colours as the
+     only bright colours, timing yellow for actions and the car. */
   :root {
-    --bg: #f3f4f6; --panel: #ffffff; --panel2: #f7f8fa; --text: #16181d; --muted: #667085; --line: #e3e6eb;
-    --track: #cdd2da; --accent: #2f6fde; --accent-soft: #e6eefc; --ok: #1a8f4c; --bad: #d23f3a; --warn: #b77900;
-    --start: #f5a10a; --a: #3c9cff; --b: #22b36a; --c: #c957d6; --goal: #f04f4f;
-    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #0e1014; --panel: #171a21; --panel2: #1d2129; --text: #e9ebef; --muted: #959cab; --line: #2a2f3a;
-      --track: #363c48; --accent: #5b8ff0; --accent-soft: #1f2b44; --shadow: none;
-    }
+    color-scheme: dark;
+    --ground: #0c0f14; --panel: #141920; --panel2: #1b212a; --panel3: #232a35;
+    --line: #262d38; --line2: #364051; --text: #edf0f4; --muted: #9da7b6;
+    --accent: #ffd23c; --accent-ink: #1d1700; --accent-soft: rgba(255, 210, 60, .11);
+    --ok: #4ad88a; --bad: #ff6159; --bad-solid: #d63a3a; --warn: #ffb547;
+    --start: #ff9f1c; --a: #4aa8ff; --b: #2fcf7a; --c: #d46ae0; --goal: #f25c5c;
+    --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --mono: "JetBrains Mono", "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace;
+    --r: 10px; --ease: cubic-bezier(.22, 1, .36, 1);
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html { scrollbar-color: var(--line2) var(--ground); }
+  body { margin: 0; background: var(--ground); color: var(--text); font: 14.5px/1.5 var(--font);
+         -webkit-font-smoothing: antialiased; caret-color: var(--accent); }
+  ::selection { background: var(--accent); color: var(--accent-ink); }
+  a { color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2;
+       stroke-linecap: round; stroke-linejoin: round; vertical-align: -2px; }
 
-  /* header */
-  header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 12px 20px;
-           background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
-  .brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
-  .brand h1 { font-size: 18px; margin: 0; letter-spacing: -.01em; }
+  /* top bar */
+  header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
+           padding: 10px 24px; background: rgba(12, 15, 20, .88); backdrop-filter: blur(10px);
+           border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 12px; margin-right: auto; }
+  .mark { display: grid; grid-template-columns: repeat(5, 6px); gap: 2px; }
+  .mark i { height: 18px; border-radius: 2px; }
+  .brand h1 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; margin: 0; }
   .brand span { color: var(--muted); font-size: 13px; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px;
-          font-size: 13px; font-weight: 500; background: var(--panel2); border: 1px solid var(--line); white-space: nowrap; }
-  .pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
-  .pill.ok { color: var(--ok); } .pill.ok::before { background: var(--ok); }
-  .pill.bad { color: var(--bad); } .pill.bad::before { background: var(--bad); }
-  .pill.live { color: var(--accent); } .pill.live::before { background: var(--accent); animation: blink 1s infinite alternate; }
-  @keyframes blink { to { opacity: .25; } }
+  .status { display: flex; gap: 8px; flex-wrap: wrap; }
+  nav { display: flex; gap: 4px; }
+  nav a { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 8px;
+          color: var(--muted); font-weight: 550; font-size: 13.5px; text-decoration: none;
+          transition: background-color .15s, color .15s; }
+  nav a:hover { color: var(--text); background: var(--panel2); }
 
-  .wrap { max-width: 1400px; margin: 0 auto; padding: 16px 20px 28px; display: grid; gap: 16px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px;
-          box-shadow: var(--shadow); min-width: 0; }
-  .cardhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
-  .cardhead h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted);
-                 margin: 0 auto 0 0; font-weight: 650; }
-  .note { font-size: 12.5px; color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border-radius: 999px; white-space: nowrap;
+          font-size: 13px; font-weight: 550; background: var(--panel2); border: 1px solid var(--line); color: var(--muted); }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: .8; }
+  .pill.ok { color: var(--ok); } .pill.bad { color: var(--bad); }
+  .pill.live { color: var(--accent); background: var(--accent-soft); border-color: rgba(255, 210, 60, .3); }
+  .pill.live::before { animation: beat 1.1s ease-in-out infinite alternate; }
+  .pill.warn { color: var(--bad); background: rgba(255, 97, 89, .12); border-color: rgba(255, 97, 89, .35); }
+  @keyframes beat { from { opacity: 1; } to { opacity: .2; } }
 
-  /* race summary */
-  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; box-shadow: var(--shadow); }
-  .kpi span { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  .kpi b { display: block; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .wrap { max-width: 1480px; margin: 0 auto; padding: 20px 24px 40px; display: grid; gap: 20px; }
+
+  /* timing band: the lap clock, the numbers that matter, and this lap's checkpoints */
+  .timing { display: grid; grid-template-columns: minmax(230px, 1.3fr) repeat(3, minmax(0, 1fr)); gap: 0;
+            background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .tcell { padding: 16px 20px 14px; border-left: 1px solid var(--line); min-width: 0; }
+  .tcell:first-child { border-left: 0; background: linear-gradient(180deg, var(--panel2), var(--panel)); }
+  .tcell span { display: block; font-size: 12.5px; color: var(--muted); font-weight: 500; }
+  .tcell b { display: block; font: 600 26px/1.25 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+             margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tcell:first-child b { font-size: 44px; line-height: 1.1; color: var(--accent); }
+  .sectorrow { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 12px 20px 14px;
+               border-top: 1px solid var(--line); }
+  .sectorrow > span { font-size: 12.5px; color: var(--muted); flex: none; }
+  #sectors { list-style: none; margin: 0; padding: 0; flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
+  #sectors li { min-width: 0; }
+  #sectors li::before { content: ""; display: block; height: 8px; border-radius: 3px; background: var(--panel3);
+                        transition: background-color .25s var(--ease); }
+  #sectors li span { display: block; margin-top: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  #sectors li.done::before { background: var(--m); }
+  #sectors li.done span { color: var(--text); }
+  #sectors li.next::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent); animation: beat 1s ease-in-out infinite alternate; }
+  #sectors li.next span { color: var(--accent); }
+  #sectors.invalid li.done::before { background: repeating-linear-gradient(-45deg, var(--bad) 0 5px, var(--bad-solid) 5px 10px); }
   #flags:empty { display: none; }
-  #flags { grid-column: 1 / -1; color: var(--bad); background: color-mix(in srgb, var(--bad) 10%, transparent);
-           border-radius: 8px; padding: 8px 12px; font-size: 14px; }
-  @media (max-width: 760px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi b { font-size: 22px; } }
+  #flags { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; padding: 10px 20px; font-weight: 550;
+           color: var(--bad); background: rgba(255, 97, 89, .1); border-top: 1px solid rgba(255, 97, 89, .25); }
+  #flags::before { content: ""; width: 16px; height: 16px; flex: none; background: currentColor;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 21h20L12 3z'/%3E%3Cpath d='M12 10v5M12 18h.01'/%3E%3C/svg%3E") center / contain no-repeat;
+            mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 21h20L12 3z'/%3E%3Cpath d='M12 10v5M12 18h.01'/%3E%3C/svg%3E") center / contain no-repeat; }
+  @media (max-width: 900px) {
+    .timing { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .tcell:first-child { grid-column: 1 / -1; border-bottom: 1px solid var(--line); }
+    .tcell:nth-child(2) { border-left: 0; }
+    .tcell b { font-size: 21px; }
+  }
 
-  .main { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); align-items: start; }
-  .side { display: grid; gap: 16px; }
-  @media (max-width: 960px) { .main { grid-template-columns: minmax(0, 1fr); } }
+  /* layout */
+  .main { display: grid; gap: 20px; grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr); align-items: start; }
+  .col, .side { display: grid; gap: 20px; min-width: 0; }
+  @media (max-width: 1020px) { .main { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; min-width: 0; }
+  .cardhead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .cardhead h2 { font-size: 15px; font-weight: 650; margin: 0 auto 0 0; letter-spacing: -.005em; }
+  .note { font-size: 13px; color: var(--muted); }
+  .none { color: var(--muted); }
 
   /* buttons */
-  button { font: inherit; font-size: 13.5px; font-weight: 500; padding: 6px 14px; border-radius: 8px; cursor: pointer;
-           border: 1px solid var(--line); background: var(--panel); color: var(--text); }
-  button:hover:not(:disabled) { border-color: var(--accent); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button { font: inherit; font-size: 13.5px; font-weight: 600; padding: 7px 14px; border-radius: 8px; cursor: pointer;
+           border: 1px solid var(--line2); background: var(--panel3); color: var(--text);
+           transition: background-color .15s, border-color .15s, transform .1s; }
+  button:hover:not(:disabled) { background: #2b3441; border-color: #4a5568; }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.primary:hover:not(:disabled) { background: #ffdc66; border-color: #ffdc66; }
+  button.danger { background: var(--bad-solid); border-color: var(--bad-solid); color: #fff; }
+  button.danger:hover:not(:disabled) { background: #e84848; border-color: #e84848; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* car + race controls */
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .tile { padding: 9px 11px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); min-width: 0;
+          transition: background-color .25s, border-color .25s; }
+  .tile span { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile b { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 650; white-space: nowrap; }
+  .tile b::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--line2); flex: none; }
+  .tile b.ok { color: var(--ok); } .tile b.ok::before { background: var(--ok); }
+  .tile b.bad { color: var(--bad); } .tile b.bad::before { background: var(--bad); }
+  .tile b.wait { color: var(--warn); } .tile b.wait::before { background: var(--warn); animation: beat 1s ease-in-out infinite alternate; }
+  .tile:has(b.ok) { background: rgba(74, 216, 138, .07); border-color: rgba(74, 216, 138, .22); }
+  .tile:has(b.bad) { background: rgba(255, 97, 89, .08); border-color: rgba(255, 97, 89, .28); }
+  .tile:has(b.wait) { background: rgba(255, 181, 71, .07); border-color: rgba(255, 181, 71, .25); }
+  #c_busy { margin: 10px 0 0; font-size: 13.5px; font-weight: 600; color: var(--warn); font-variant-numeric: tabular-nums; }
+  #c_busy:empty, #c_msg:empty { display: none; }
+  .carbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .carbtns button { padding: 12px; font-size: 15px; border-radius: 10px; }
+  .carbtns #c_stopall { grid-column: 1 / -1; padding: 8px; font-size: 13.5px; }
+  button.go { background: #2fbf6f; border-color: #2fbf6f; color: #04210f; }
+  button.go:hover:not(:disabled) { background: #3fd17f; border-color: #3fd17f; }
+  #c_msg { margin: 10px 0 0; font-size: 13px; font-weight: 600; }
+  #c_msg.bad { color: var(--bad); }
+  #c_logbox { margin-top: 10px; font-size: 13px; }
+  #c_logbox summary { cursor: pointer; color: var(--muted); }
+  #c_logbox summary:hover { color: var(--text); }
+  #c_log { list-style: none; margin: 8px 0 0; padding: 0; }
+  #c_log li { display: flex; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); }
+  #c_log time { color: var(--muted); font: 12px/1.7 var(--mono); flex: none; }
+  .racehead { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+  #controls .cardhead { margin-bottom: 10px; }
+  #lapstatus { font-size: 19px; font-weight: 650; margin: 0 0 2px; letter-spacing: -.01em; }
+  #lapstatus.bad { color: var(--bad); } #lapstatus.ok { color: var(--ok); } #lapstatus.wait { color: var(--text); }
+  #ignored { font-size: 13px; color: var(--muted); min-height: 1.3em; }
+  #toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 16px; margin: 12px 0 14px;
+             padding: 8px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  #toggles label { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 13.5px; cursor: pointer; }
+  #toggles label.pending { color: var(--muted); }
+  #toggles input, .srow input[type=checkbox] { appearance: none; -webkit-appearance: none; margin: 0; flex: none; cursor: pointer;
+    width: 32px; height: 18px; border-radius: 999px; background: var(--panel3); border: 1px solid var(--line2); position: relative;
+    transition: background-color .18s var(--ease), border-color .18s; }
+  #toggles input::after, .srow input[type=checkbox]::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px;
+    border-radius: 50%; background: var(--muted); transition: transform .18s var(--ease), background-color .18s; }
+  #toggles input:checked, .srow input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
+  #toggles input:checked::after, .srow input[type=checkbox]:checked::after { transform: translateX(14px); background: var(--accent-ink); }
+  #rbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  #rmsg { margin-right: auto; font-size: 13px; font-weight: 550; }
+  #rmsg.bad { color: var(--bad); } #rmsg.ok { color: var(--ok); }
 
   /* track map */
-  .mapbox { background: var(--panel2); border-radius: 10px; padding: 6px; position: relative; }
+  .mapbox { background: #10151b; border: 1px solid var(--line); border-radius: var(--r); padding: 6px; position: relative;
+            transition: box-shadow .2s; }
   svg { width: 100%; height: auto; display: block; }
   #arrows, #car { pointer-events: none; }
   .cp circle { stroke-width: 7; transition: r .2s, fill .2s; }
-  .cp text { font-weight: 700; font-size: 28px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+  .cp text { font: 700 28px var(--font); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
   .cp.visible circle:not(.ring) { animation: pulse .8s ease-in-out infinite alternate; }
   @keyframes pulse { from { r: 26; } to { r: 36; } }
   .cp .ring { fill: none; stroke: var(--accent); stroke-width: 4; stroke-dasharray: 8 6; opacity: 0; }
-  #carnote { margin-top: 8px; }
+  #carnote { margin-top: 10px; }
   #ghosts { pointer-events: none; }
   .ghost circle { fill: var(--panel); fill-opacity: .55; stroke-width: 4; stroke-dasharray: 6 5; }
-  .ghost text { font-weight: 700; font-size: 17px; text-anchor: middle; dominant-baseline: central; }
-  #calib { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 13.5px; }
-  #calib .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  #calib ul { margin: 6px 0 8px; padding-left: 18px; }
-  #calibmsg { margin-right: auto; font-weight: 500; }
-  #calibmsg.bad { color: var(--bad); } #calibmsg.ok { color: var(--ok); }
+  .ghost text { font: 700 17px var(--font); text-anchor: middle; dominant-baseline: central; }
+  .subpanel { margin-top: 14px; padding: 12px 14px; border-radius: var(--r); background: var(--panel2); border: 1px solid var(--line); font-size: 13.5px; }
+  .subpanel .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .subpanel ul { margin: 6px 0 10px; padding-left: 18px; color: var(--muted); }
+  .subpanel ul b { color: var(--text); font-weight: 600; }
+  #calibmsg, #editmsg { margin-right: auto; font-weight: 550; }
+  #calibmsg.bad, #editmsg.bad { color: var(--bad); } #calibmsg.ok, #editmsg.ok { color: var(--ok); }
+  #calibinfo { margin-left: 4px; }
 
   /* edit mode */
-  .mapbox.editing { outline: 2px dashed var(--accent); outline-offset: 2px; }
+  .mapbox.editing { box-shadow: 0 0 0 2px var(--accent); }
   #track.editing { touch-action: none; cursor: crosshair; }
   #track.editing .cp { cursor: grab; outline: none; }
   #track.editing .cp.dragging { cursor: grabbing; }
   #track.editing .cp.selected .ring { opacity: 1; }
-  #editbar { display: none; margin-bottom: 12px; padding: 10px 12px; border-radius: 10px;
-             background: var(--accent-soft); font-size: 13.5px; }
-  #editbar ul { margin: 4px 0 8px; padding-left: 18px; }
-  #editbar .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  #editmsg { margin-right: auto; font-weight: 500; }
-  #editmsg.bad { color: var(--bad); } #editmsg.ok { color: var(--ok); }
+  #editbar { display: none; margin: 0 0 14px; border-color: rgba(255, 210, 60, .35); background: var(--accent-soft); }
 
   /* marker list */
-  #mlist { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px;
+  #mlist { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px;
            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-  #mlist li { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px;
-              background: var(--panel2); border: 1px solid transparent; font-size: 14px; }
-  #mlist li .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+  #mlist li { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px;
+              background: var(--panel2); border: 1px solid var(--line); font-size: 13.5px; }
+  #mlist li .dot { width: 10px; height: 10px; border-radius: 3px; flex: none; }
   #mlist li .name { font-weight: 600; }
-  #mlist li .pct { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; font-size: 13px; }
+  #mlist li .pct { color: var(--muted); font: 12.5px var(--mono); margin-left: auto; }
   #mlist li .nudge { display: none; gap: 4px; }
   #mlist li .nudge button { padding: 0 8px; line-height: 22px; font-size: 15px; }
   #mlist.editing li { cursor: pointer; }
@@ -112,115 +205,198 @@
   #mlist.editing li.selected { border-color: var(--accent); background: var(--accent-soft); }
 
   /* camera */
-  #cam { width: 100%; border-radius: 8px; background: #000; display: block; aspect-ratio: 16 / 10; object-fit: contain; }
-  #now { display: flex; gap: 8px; flex-wrap: wrap; min-height: 40px; align-items: center; margin-top: 10px; }
-  .chip { font-size: 18px; font-weight: 700; padding: 3px 12px; border-radius: 7px; color: #fff; }
-  .none { color: var(--muted); }
+  #cam { width: 100%; border-radius: var(--r); background: #000; display: block; aspect-ratio: 16 / 10; object-fit: contain; }
+  #now { display: flex; gap: 8px; flex-wrap: wrap; min-height: 34px; align-items: center; margin-top: 12px; }
+  .chip { font-size: 15px; font-weight: 700; padding: 4px 12px; border-radius: 7px; color: #0c0f14; }
+  .seg { display: inline-flex; padding: 2px; gap: 2px; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; }
+  .seg button { border: 0; background: transparent; padding: 4px 12px; border-radius: 7px; color: var(--muted); }
+  .seg button:hover:not(:disabled) { background: var(--panel3); border: 0; color: var(--text); }
+  .seg button[aria-pressed="true"] { background: var(--panel3); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+  #camhelp { margin-top: 10px; }
 
   /* tables / log */
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); font-size: 14px; }
-  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  th { color: var(--muted); font-weight: 550; font-size: 12.5px; }
+  td:nth-child(2) { font-family: var(--mono); }
   tbody tr:last-child td { border-bottom: 0; }
-  tr.best td { font-weight: 700; }
+  tr.best td { font-weight: 700; color: var(--accent); }
+  tr.best .i { fill: currentColor; }
   .valid { color: var(--ok); } .invalid { color: var(--bad); }
-  #log { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow: auto; }
-  #log li { display: flex; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  #log { list-style: none; margin: 0; padding: 0; max-height: 228px; overflow: auto; }
+  #log li { display: flex; gap: 14px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
   #log li:last-child { border-bottom: 0; }
-  #log time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #log time { color: var(--muted); font-family: var(--mono); font-size: 12.5px; }
 
   /* race settings */
-  #srows { display: grid; gap: 10px; }
-  .srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center;
-          padding-bottom: 10px; border-bottom: 1px solid var(--line); }
-  .srow:last-child { border-bottom: 0; }
-  .srow label { font-weight: 600; font-size: 14px; }
-  .srow .ctl { display: flex; align-items: center; gap: 6px; justify-self: end; font-size: 13px; color: var(--muted); }
-  .srow input[type=number] { width: 90px; font: inherit; font-size: 14px; padding: 4px 8px; border-radius: 7px;
-                             border: 1px solid var(--line); background: var(--panel2); color: var(--text);
-                             font-variant-numeric: tabular-nums; }
-  .srow input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
-  .srow input.changed { border-color: var(--accent); background: var(--accent-soft); outline: 2px solid var(--accent-soft); }
-  .srow input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .srow .help { grid-column: 1 / -1; font-size: 12.5px; color: var(--muted); }
+  #srows { display: block; }
+  .stabs { display: flex; gap: 2px; padding: 3px; margin-bottom: 6px; background: var(--panel2); border: 1px solid var(--line);
+           border-radius: 10px; overflow-x: auto; }
+  .stabs button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+                  border: 0; background: transparent; color: var(--muted); padding: 6px 10px; border-radius: 7px; font-size: 13px; }
+  .stabs button:hover:not(:disabled) { background: var(--panel3); border: 0; color: var(--text); }
+  .stabs button[aria-selected="true"] { background: var(--panel3); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+  .stabs button i { width: 6px; height: 6px; border-radius: 50%; display: none; }
+  .stabs button[data-mark="changed"] i { display: block; background: var(--accent); }
+  .stabs button[data-mark="wait"] i { display: block; background: var(--warn); }
+  .pnote:empty { display: none; }
+  .pnote { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--panel2); font-size: 12.5px; color: var(--muted); }
+  .sgroup { margin: 18px 0 2px; font-size: 12.5px; font-weight: 650; color: var(--accent); }
+  .srow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 14px; align-items: center;
+          padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .spanel > .srow:last-child { border-bottom: 0; }
+  .srow label, .srow .slabel { font-weight: 600; font-size: 13.5px; }
+  .srow .ctl { display: flex; align-items: center; gap: 6px; justify-self: end; grid-row: 1 / span 2; grid-column: 2; }
+  .srow .unit { font-size: 12px; color: var(--muted); min-width: 0; max-width: 80px; line-height: 1.2; }
+  .srow input[type=number] { width: 84px; font: 13.5px var(--mono); padding: 5px 8px; border-radius: 7px; text-align: right;
+                             border: 1px solid var(--line2); background: var(--panel2); color: var(--text); }
+  .srow input[type=number]:hover { border-color: #4a5568; }
+  .srow input.changed { border-color: var(--accent); background: var(--accent-soft); }
+  .srow .help { grid-column: 1; font-size: 12.5px; color: var(--muted); line-height: 1.4; }
   .srow .oncar { grid-column: 1 / -1; font-size: 12.5px; font-variant-numeric: tabular-nums; }
-  .oncar.ok { color: var(--ok); } .oncar.wait { color: var(--warn); } .oncar.off { color: var(--muted); }
-  .sgroup { margin: 14px 0 2px; font-size: 12px; font-weight: 650; text-transform: uppercase;
-            letter-spacing: .06em; color: var(--muted); }
-  .sgroup:first-child { margin-top: 0; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  .seg button { border: 0; border-radius: 0; padding: 4px 12px; }
-  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
-  #camhelp { margin-top: 8px; }
-  #sbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
-  #smsg { margin-right: auto; font-size: 13px; font-weight: 500; }
+  .oncar:empty { display: none; }
+  .oncar.wait { color: var(--warn); }
+  .chips { gap: 4px; }
+  .chipt { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; height: 30px; border-radius: 8px;
+           font: 700 13.5px var(--mono); cursor: pointer; border: 1px solid var(--line2); background: var(--panel2); color: var(--muted);
+           transition: background-color .15s, color .15s, border-color .15s; }
+  .srow .chipt input[type=checkbox] { position: absolute; opacity: 0; width: 0; height: 0; border: 0; }
+  .chipt:has(input:checked) { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .chipt:has(input.changed) { box-shadow: 0 0 0 2px var(--accent-soft); }
+  .chipt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+  #sbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; position: sticky; bottom: 0;
+          padding: 12px 0 2px; background: var(--panel); border-top: 1px solid var(--line); }
+  #smsg { margin-right: auto; font-size: 13px; font-weight: 550; }
   #smsg.bad { color: var(--bad); } #smsg.ok { color: var(--ok); }
+
+  @media (max-width: 640px) {
+    header, .wrap { padding-left: 14px; padding-right: 14px; }
+    .card { padding: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></symbol>
+</svg>
 <header>
-  <div class="brand"><h1>Race Monitor</h1><span>Team 8</span></div>
-  <span class="pill" id="mode">connecting…</span>
-  <span class="pill" id="camstat">camera</span>
+  <div class="brand">
+    <div class="mark" aria-hidden="true"><i style="background:var(--start)"></i><i style="background:var(--a)"></i><i style="background:var(--b)"></i><i style="background:var(--c)"></i><i style="background:var(--goal)"></i></div>
+    <h1>Race Monitor</h1><span>Team 8</span>
+  </div>
+  <div class="status">
+    <span class="pill" id="mode">connecting…</span>
+    <span class="pill" id="camstat">camera</span>
+  </div>
+  <nav aria-label="Other pages">
+    <a id="testslink" href="/tests" title="Walk through the ECE 148 testing document step by step"><svg class="i"><use href="#i-list"/></svg>Pre-arranged tests</a>
+  </nav>
 </header>
 
-<div class="wrap">
-  <div class="kpis" aria-label="Race summary">
-    <div class="kpi"><span>Lap</span><b id="lap">–</b></div>
-    <div class="kpi"><span>This lap</span><b id="elapsed">–</b></div>
-    <div class="kpi"><span>Best valid lap</span><b id="best">–</b></div>
-    <div class="kpi"><span>Next checkpoint</span><b id="next">–</b></div>
+<main class="wrap">
+  <section class="timing" aria-label="Race summary">
+    <div class="tcell"><span>This lap</span><b id="elapsed">–</b></div>
+    <div class="tcell"><span>Lap</span><b id="lap">–</b></div>
+    <div class="tcell"><span>Best valid lap</span><b id="best">–</b></div>
+    <div class="tcell"><span>Next checkpoint</span><b id="next">–</b></div>
+    <div class="sectorrow"><span>This lap</span><ol id="sectors" aria-label="Checkpoints passed this lap"></ol></div>
     <div id="flags"></div>
-  </div>
+  </section>
 
   <div class="main">
-    <section class="card">
-      <div class="cardhead">
-        <h2>Track</h2>
-        <span id="layoutnote" class="note"></span>
-        <button id="editbtn" type="button">Edit markers</button>
-      </div>
-      <div id="editbar" role="region" aria-label="Marker editor">
-        <b>Move the markers to where they really are on the track.</b>
-        <ul>
-          <li><b>Drag</b> a marker along the track, or <b>click</b> a marker and then click the spot on the track where it goes.</li>
-          <li>For fine steps, use <b>−</b> / <b>+</b> in the list below, or the arrow keys (Shift = bigger steps).</li>
-          <li>Moving <b>S</b> moves where the lap starts. Markers always stay in lap order.</li>
-        </ul>
-        <div class="row">
-          <span id="editmsg" aria-live="polite"></span>
-          <button id="resetbtn" type="button">Reset to default</button>
-          <button id="cancelbtn" type="button">Cancel</button>
-          <button id="savebtn" type="button" class="primary">Save</button>
+    <div class="col">
+      <section class="card">
+        <div class="cardhead">
+          <h2>Track</h2>
+          <span id="layoutnote" class="note"></span>
+          <button id="editbtn" type="button">Edit markers</button>
         </div>
-      </div>
-      <div class="mapbox" id="mapbox">
-        <svg id="track" viewBox="60 20 800 520" role="img" aria-label="Roundabout track map with checkpoints and estimated car position">
-          <g id="scenery" pointer-events="none"></g>
-          <path id="loop" fill="none" stroke="#000" stroke-opacity="0" stroke-width="70"/>
-          <g id="arrows"></g>
-          <g id="car" style="display:none">
-            <rect x="-26" y="-15" width="52" height="30" rx="9" fill="var(--accent)" stroke="var(--panel)" stroke-width="4"/>
-            <path d="M 6 -9 L 20 0 L 6 9 Z" fill="var(--panel)"/>
-          </g>
-          <g id="ghosts"></g>
-          <g id="cps"></g>
-        </svg>
-      </div>
-      <div id="carnote" class="note"></div>
-      <div id="calib" role="region" aria-label="Marker calibration">
-        <div class="row"><b>Marker calibration</b><span id="calibinfo" class="note"></span></div>
-        <ul id="caliblist"></ul>
-        <div class="row">
-          <span id="calibmsg" aria-live="polite"></span>
-          <button id="calibclear" type="button" title="Forget what was learned and start again">Clear</button>
-          <button id="calibapply" type="button" class="primary" title="Move the markers on the map to where the car saw them">Use learned positions</button>
+        <div id="editbar" class="subpanel" role="region" aria-label="Marker editor">
+          <b>Move the markers to where they really are on the track.</b>
+          <ul>
+            <li><b>Drag</b> a marker along the track, or <b>click</b> a marker and then click the spot on the track where it goes.</li>
+            <li>For fine steps, use <b>−</b> / <b>+</b> in the list below, or the arrow keys (Shift = bigger steps).</li>
+            <li>Moving <b>S</b> moves where the lap starts. Markers always stay in lap order.</li>
+          </ul>
+          <div class="row">
+            <span id="editmsg" aria-live="polite"></span>
+            <button id="resetbtn" type="button">Reset to default</button>
+            <button id="cancelbtn" type="button">Cancel</button>
+            <button id="savebtn" type="button" class="primary">Save</button>
+          </div>
         </div>
-      </div>
-      <ul id="mlist" aria-label="Markers"></ul>
-    </section>
+        <div class="mapbox" id="mapbox">
+          <svg id="track" viewBox="60 20 800 520" role="img" aria-label="Roundabout track map with checkpoints and estimated car position">
+            <g id="scenery" pointer-events="none"></g>
+            <path id="loop" fill="none" stroke="#000" stroke-opacity="0" stroke-width="70"/>
+            <g id="arrows"></g>
+            <g id="car" style="display:none">
+              <rect x="-26" y="-15" width="52" height="30" rx="9" fill="var(--accent)" stroke="#10151b" stroke-width="4"/>
+              <path d="M 6 -9 L 20 0 L 6 9 Z" fill="#10151b"/>
+            </g>
+            <g id="ghosts"></g>
+            <g id="cps"></g>
+          </svg>
+        </div>
+        <div id="carnote" class="note"></div>
+        <ul id="mlist" aria-label="Markers"></ul>
+        <div id="calib" class="subpanel" role="region" aria-label="Marker calibration">
+          <div class="row"><b>Marker calibration</b><span id="calibinfo" class="note"></span></div>
+          <ul id="caliblist"></ul>
+          <div class="row">
+            <span id="calibmsg" aria-live="polite"></span>
+            <button id="calibclear" type="button" title="Forget what was learned and start again">Clear</button>
+            <button id="calibapply" type="button" class="primary" title="Move the markers on the map to where the car saw them">Use learned positions</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="cardhead"><h2>Laps</h2></div>
+        <table>
+          <thead><tr><th>Lap</th><th>Time</th><th>Result</th><th>Notes</th></tr></thead>
+          <tbody id="laps"><tr><td colspan="4" class="none">No laps yet. Start the lap timer (race.launch.py) to record laps.</td></tr></tbody>
+        </table>
+      </section>
+    </div>
 
     <div class="side">
+      <section class="card" id="controls" aria-label="Car and race controls">
+        <div class="cardhead"><h2>Car</h2><span class="pill" id="carpill">–</span></div>
+        <div class="tiles">
+          <div class="tile"><span>Camera + VESC</span><b id="c_base">–</b></div>
+          <div class="tile"><span>Race programs</span><b id="c_race">–</b></div>
+          <div class="tile"><span>Camera images</span><b id="c_cam">–</b></div>
+        </div>
+        <p id="c_busy" aria-live="polite"></p>
+        <div class="carbtns">
+          <button id="c_start" type="button" class="go" title="Camera + VESC, then the race. The car drives once it sees START (unless Motors off is on).">Start car</button>
+          <button id="c_stop" type="button" class="danger" title="Lane following off and zero throttle at once; camera + VESC stay on so the next start is quick">Stop car</button>
+          <button id="c_stopall" type="button" title="Also stops the camera and VESC">Stop everything</button>
+        </div>
+        <p id="c_msg" aria-live="polite"></p>
+        <details id="c_logbox"><summary>Recent actions</summary><ul id="c_log"><li class="none">Nothing yet.</li></ul></details>
+
+        <div class="cardhead racehead">
+          <h2>Race</h2>
+          <span class="pill" id="rulepill">–</span>
+          <span class="pill" id="motorpill" hidden>Motors off</span>
+        </div>
+        <p id="lapstatus" class="wait" aria-live="polite">–</p>
+        <div id="ignored" aria-live="polite"></div>
+        <div id="toggles" aria-label="Quick settings (saved and applied on the car right away)"></div>
+        <div id="rbar">
+          <span id="rmsg" aria-live="polite"></span>
+          <button id="newrace" type="button" title="Save this race and start a fresh one: the car waits for START again">New race</button>
+          <button id="stopcar" type="button" title="End the race now and hold the car at zero throttle (programs keep running)">End race</button>
+        </div>
+      </section>
+
       <section class="card">
         <div class="cardhead"><h2>Camera</h2>
           <span class="seg" role="group" aria-label="Camera view">
@@ -229,17 +405,18 @@
           </span>
         </div>
         <img id="cam" src="/stream.mjpg" alt="Live camera view from the car">
-        <div id="camhelp" class="note" hidden>Tinted pixels = tape the lane finder sees (cyan = white, orange = yellow).
-          Green line = where the line should be, red line = the line being followed. Tune it under Race settings → Lane following.</div>
+        <div id="camhelp" class="note" hidden>Magenta = blue edge tape the car sees. Green line = where the edge should be, red line = the edge being followed. Tune it under Race settings → Circle following.</div>
         <div id="now"><span class="none">No marker in view</span></div>
       </section>
+
       <section class="card">
         <div class="cardhead"><h2>Detections</h2></div>
         <ul id="log"><li class="none">Nothing seen yet</li></ul>
       </section>
+
       <section class="card" aria-labelledby="shead">
         <div class="cardhead"><h2 id="shead">Race settings</h2><span id="snote" class="note"></span></div>
-        <p class="note" style="margin:0 0 12px">Saved on the car and applied right away, even mid-race. No restart needed.</p>
+        <p class="note" style="margin:-8px 0 12px">Saved on the car and applied right away, even mid-race.</p>
         <form id="sform" autocomplete="off" novalidate>
           <div id="srows"><p class="none">Loading…</p></div>
           <div id="sbar">
@@ -251,15 +428,7 @@
       </section>
     </div>
   </div>
-
-  <section class="card">
-    <div class="cardhead"><h2>Laps</h2></div>
-    <table>
-      <thead><tr><th>Lap</th><th>Time</th><th>Result</th><th>Notes</th></tr></thead>
-      <tbody id="laps"><tr><td colspan="4" class="none">No laps yet. Start the lap timer (race.launch.py) to record laps.</td></tr></tbody>
-    </table>
-  </section>
-</div>
+</main>
 <script>
 const COLORS = { START: 'var(--start)', A: 'var(--a)', B: 'var(--b)', C: 'var(--c)', GOAL: 'var(--goal)' };
 // Indoor roundabout (docs/indoor_track.webp), drawn top-down like a street map: a two-lane ring
@@ -642,12 +811,82 @@ document.addEventListener('keydown', e => {
   nudgeScreen(selected, v[0], v[1], e.shiftKey ? COARSE : FINE);
 });
 
+// ---------------------------------------------------------------- race controls
+// Quick toggles = every on/off race setting, saved and applied on the car at once (same as Save & apply).
+// New race / Stop car send a command to the lap manager.
+const tBusy = new Set();
+function renderToggles() {
+  if (!sSpec) return;
+  const box = $('toggles');
+  if (!box.childElementCount) {
+    for (const sp of sSpec.filter(x => x.type === 'bool')) {
+      const lab = document.createElement('label'); lab.title = sp.help; lab.id = 'tg_' + sp.key + '_l';
+      const inp = document.createElement('input'); inp.type = 'checkbox'; inp.id = 'tg_' + sp.key;
+      inp.addEventListener('change', () => quickSave(sp, inp.checked));
+      lab.append(inp, document.createTextNode(sp.label)); box.appendChild(lab);
+    }
+  }
+  for (const sp of sSpec.filter(x => x.type === 'bool')) {
+    const inp = $('tg_' + sp.key);
+    if (tBusy.has(sp.key)) continue;
+    const v = sp.key in sSaved ? sSaved[sp.key] : sAppliedVal(sp);
+    inp.checked = !!v;
+    const a = sAppliedVal(sp);
+    $('tg_' + sp.key + '_l').classList.toggle('pending', a !== undefined && a !== !!v);
+  }
+}
+async function quickSave(sp, val) {
+  tBusy.add(sp.key); rMsg(`Saving ${sp.label}…`);
+  try {
+    const res = await fetch('/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                           body: JSON.stringify({ values: { [sp.key]: val } }) });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error || res.status);
+    rMsg(`${sp.label}: ${val ? 'on' : 'off'} (saved, applied on the car)`, 'ok');
+  } catch (e) { rMsg(`Could not save ${sp.label}: ${e.message}`, 'bad'); }
+  tBusy.delete(sp.key);
+  await loadSettings();
+}
+function rMsg(text, kind) { $('rmsg').textContent = text; $('rmsg').className = kind || ''; }
+async function raceCommand(path, label) {
+  try {
+    const res = await fetch(path, { method: 'POST' });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error || res.status);
+    rMsg(label, 'ok');
+  } catch (e) { rMsg(`Failed: ${e.message}`, 'bad'); }
+}
+$('newrace').onclick = () => {
+  if (confirm('Start a new race? This race is saved, and the car waits for START again.')) raceCommand('/race/new', 'New race: waiting for START');
+};
+$('stopcar').onclick = () => raceCommand('/race/stop', 'Car stopped');
+function renderControls(r) {
+  renderToggles();
+  const st = $('lapstatus');
+  const set = (text, kind) => { st.textContent = text; st.className = kind; };
+  $('newrace').disabled = !r; $('stopcar').disabled = !r || r.state === 'finished';
+  $('motorpill').hidden = !(r && r.motors_off);
+  $('motorpill').className = 'pill warn';
+  if (!r) { $('rulepill').textContent = '–'; set('Race not running: press Start car above', 'wait'); $('ignored').textContent = ''; return; }
+  $('rulepill').textContent = r.strict ? 'Strict order' : 'Checking order';
+  $('rulepill').title = r.strict ? 'Only the next marker counts; others are ignored and the car keeps circling'
+                                 : 'Markers count in any order; wrong order or missing markers make the lap invalid';
+  const cur = r.current, next = r.next_expected ? pretty(r.next_expected) : '';
+  if (r.state === 'waiting_for_start') set('Waiting for START' + (r.motors_off ? ' (motors off: the car will not drive)' : ''), 'wait');
+  else if (r.state === 'finished') set(r.laps.length ? `Race over: ${r.laps.filter(l => l.valid).length} of ${r.laps.length} laps valid` : 'Race over', 'wait');
+  else if (!cur) set(`Lap ${r.laps_done} done: waiting for START`, 'ok');
+  else if (cur.invalid) set(`Lap ${cur.lap}: INVALID (${cur.flags.join(' · ')})`, 'bad');
+  else set(`Lap ${cur.lap}: on track, next ${next}` + (cur.extra_circles ? ` (circled ${cur.extra_circles}× extra)` : ''), 'ok');
+  const ig = r.last_ignored;
+  $('ignored').textContent = ig && ig.age_s < 20 ? `Ignored ${pretty(ig.label)} ${Math.round(ig.age_s)} s ago: still waiting for ${pretty(ig.waiting_for)}` : '';
+}
+
 // ---------------------------------------------------------------- race settings
 // The car's nodes report what they are actually using (status.applied); the form shows that, and
 // each row says whether the car has picked up the saved value.
 let sSpec = null, sSaved = {}, settingsVersion = null, sApplied = {}, sSavedAt = 0;
 const sChanged = new Set();
-const WHO = { lap_manager: 'lap timer', detector: 'marker detector', lane: 'lane detection' };
+const WHO = { lap_manager: 'lap timer', detector: 'marker detector', lane: 'lane detection', gui: 'GUI' };
 function sAppliedVal(spec) { const a = sApplied[spec.node]; return a && spec.key in a ? a[spec.key] : undefined; }
 function sShow(spec, v) {           // stored value -> what the input shows
   if (spec.type === 'bool') return !!v;
@@ -661,36 +900,94 @@ function sSame(spec, a, b) {
 function sMsg(text, kind) { $('smsg').textContent = text; $('smsg').className = kind || ''; }
 function sClearChanged() {
   sChanged.clear(); document.querySelectorAll('#srows input').forEach(i => i.classList.remove('changed'));
-  $('ssave').disabled = true;
+  $('ssave').disabled = true; sTabMarks();
+}
+// Layout of the form: one tab per spec group, small sections inside a tab, A/B/C on one row.
+const SUB = {
+  laps_target: 'Race', wait_for_start: 'Race', strict_order: 'Race', motors_off: 'Race',
+  use_a: 'Checkpoints', use_b: 'Checkpoints', use_c: 'Checkpoints', min_lap_s: 'Timing', cooldown_s: 'Timing',
+  auto_place: 'Map', min_area_frac: 'Detection', confirm_frames: 'Detection',
+  curve_bias: 'Steering', lost_bias: 'Steering', entry_bend: 'Steering', correction_limit: 'Steering', correction_right: 'Steering',
+  blue_target_x: 'Seeing the blue edge', blue_min_x: 'Seeing the blue edge', blue_v_min: 'Seeing the blue edge',
+  blue_s_min: 'Seeing the blue edge', roi_top: 'Seeing the blue edge', record_lane: 'Recording',
+};
+const SUB_ORDER = ['Race', 'Checkpoints', 'Timing', 'Map', 'Detection', 'Steering', 'Seeing the blue edge', 'Recording'];
+const CHECKS = ['use_a', 'use_b', 'use_c'];
+let sTab = localStorage.getItem('settings_tab');
+function sGroups() { return [...new Set(sSpec.map(sp => sp.group || 'Other'))]; }
+function sInput(sp, id) {
+  const inp = document.createElement('input');
+  inp.id = id;
+  if (sp.type === 'bool') inp.type = 'checkbox';
+  else {
+    const sc = sp.scale || 1;
+    inp.type = 'number'; inp.inputMode = sp.type === 'int' ? 'numeric' : 'decimal';
+    inp.min = +(sp.min * sc).toPrecision(6); inp.max = +(sp.max * sc).toPrecision(6);
+    inp.step = sp.type === 'int' ? '1' : 'any';
+  }
+  inp.addEventListener(sp.type === 'bool' ? 'change' : 'input', () => {
+    sChanged.add(sp.key); inp.classList.add('changed'); $('ssave').disabled = false; sMsg('Not saved yet'); sTabMarks();
+  });
+  return inp;
 }
 function sBuild() {
   const box = $('srows'); box.innerHTML = '';
-  let group = null;
-  for (const sp of sSpec) {
-    if (sp.group && sp.group !== group) {
-      group = sp.group;
-      const h = document.createElement('h3'); h.className = 'sgroup'; h.textContent = group; box.appendChild(h);
+  const groups = sGroups();
+  if (!groups.includes(sTab)) sTab = groups[0];
+  const tabs = document.createElement('div'); tabs.className = 'stabs'; tabs.setAttribute('role', 'tablist'); box.appendChild(tabs);
+  for (const g of groups) {
+    const gi = groups.indexOf(g);
+    const tb = document.createElement('button'); tb.type = 'button'; tb.id = 'stab' + gi; tb.setAttribute('role', 'tab');
+    tb.setAttribute('aria-controls', 'spanel' + gi); tb.innerHTML = '<span></span><i aria-hidden="true"></i>';
+    tb.firstChild.textContent = g; tb.onclick = () => sShowTab(g); tabs.appendChild(tb);
+    const panel = document.createElement('div'); panel.className = 'spanel'; panel.id = 'spanel' + gi;
+    panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tb.id); box.appendChild(panel);
+    const note = document.createElement('p'); note.className = 'pnote'; note.id = 'spnote' + gi; panel.appendChild(note);
+    const specs = sSpec.filter(sp => (sp.group || 'Other') === g)
+      .map((sp, i) => [SUB_ORDER.indexOf(SUB[sp.key]) + 1 || 99, i, sp]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]);
+    const subs = new Set(specs.map(sp => SUB[sp.key]));
+    let sub = null;
+    for (const sp of specs) {
+      if (CHECKS.includes(sp.key) && sp.key !== specs.find(x => CHECKS.includes(x.key)).key) continue;   // drawn with the first
+      if (subs.size > 1 && SUB[sp.key] !== sub) {
+        sub = SUB[sp.key];
+        const h = document.createElement('h3'); h.className = 'sgroup'; h.textContent = sub || 'Other'; panel.appendChild(h);
+      }
+      const row = document.createElement('div'); row.className = 'srow'; panel.appendChild(row);
+      if (CHECKS.includes(sp.key)) {           // A / B / C as one row of toggle chips
+        const ks = specs.filter(x => CHECKS.includes(x.key));
+        row.innerHTML = `<span class="slabel">Checkpoints in a lap</span><span class="ctl chips"></span>
+          <span class="help" id="set_checks_h">Turn one off and a lap no longer needs it. All off = Start → Goal only.</span>`;
+        for (const k of ks) {
+          const lab = document.createElement('label'); lab.className = 'chipt';
+          const inp = sInput(k, 'set_' + k.key); inp.setAttribute('aria-describedby', 'set_checks_h');
+          lab.append(inp, document.createTextNode(k.key.slice(-1).toUpperCase()));
+          row.querySelector('.ctl').appendChild(lab);
+          const c = document.createElement('span'); c.className = 'oncar'; c.id = 'set_' + k.key + '_c'; row.appendChild(c);
+        }
+        continue;
+      }
+      const id = 'set_' + sp.key;
+      row.innerHTML = `<label for="${id}">${sp.label}</label><span class="ctl"></span>
+        <span class="help" id="${id}_h">${sp.help}</span><span class="oncar" id="${id}_c"></span>`;
+      const inp = sInput(sp, id); inp.setAttribute('aria-describedby', `${id}_h ${id}_c`);
+      const ctl = row.querySelector('.ctl'); ctl.appendChild(inp);
+      if (sp.unit) { const u = document.createElement('span'); u.className = 'unit'; u.textContent = sp.unit; ctl.appendChild(u); }
     }
-    const id = 'set_' + sp.key;
-    const row = document.createElement('div'); row.className = 'srow'; box.appendChild(row);
-    row.innerHTML = `<label for="${id}">${sp.label}</label><span class="ctl"></span>
-      <span class="help" id="${id}_h">${sp.help}</span><span class="oncar" id="${id}_c"></span>`;
-    const ctl = row.querySelector('.ctl');
-    const inp = document.createElement('input');
-    inp.id = id; inp.setAttribute('aria-describedby', `${id}_h ${id}_c`);
-    if (sp.type === 'bool') inp.type = 'checkbox';
-    else {
-      const sc = sp.scale || 1;
-      inp.type = 'number'; inp.inputMode = sp.type === 'int' ? 'numeric' : 'decimal';
-      inp.min = +(sp.min * sc).toPrecision(6); inp.max = +(sp.max * sc).toPrecision(6);
-      inp.step = sp.type === 'int' ? '1' : 'any';
-    }
-    inp.addEventListener(sp.type === 'bool' ? 'change' : 'input', () => {
-      sChanged.add(sp.key); inp.classList.add('changed'); $('ssave').disabled = false; sMsg('Not saved yet');
-    });
-    ctl.appendChild(inp);
-    if (sp.unit) ctl.appendChild(document.createTextNode(sp.unit));
   }
+  sShowTab(sTab);
+}
+function sShowTab(g) {
+  sTab = g; localStorage.setItem('settings_tab', g);
+  sGroups().forEach((x, i) => { $('stab' + i).setAttribute('aria-selected', x === g); $('spanel' + i).hidden = x !== g; });
+}
+function sTabMarks(waitingKeys) {    // dot on a tab with unsaved edits (yellow) or values still applying (amber)
+  if (!sSpec) return;
+  sGroups().forEach((g, i) => {
+    const keys = sSpec.filter(sp => (sp.group || 'Other') === g).map(sp => sp.key);
+    $('stab' + i).dataset.mark = keys.some(k => sChanged.has(k)) ? 'changed'
+      : waitingKeys && keys.some(k => waitingKeys.has(k)) ? 'wait' : '';
+  });
 }
 function sFill() {                  // show current values in inputs the user is not editing
   if (!sSpec) return;
@@ -702,25 +999,33 @@ function sFill() {                  // show current values in inputs the user is
     if (sp.type === 'bool') inp.checked = !!v; else inp.value = sShow(sp, v);
   }
 }
-function sStatus() {                // per-row "on the car" line; returns how many rows are still applying
+function sStatus() {                // "on the car" lines only where something needs saying; returns rows still applying
   if (!sSpec) return 0;
-  let waiting = 0;
+  const waitingKeys = new Set(), offByGroup = {};
   for (const sp of sSpec) {
-    const c = $('set_' + sp.key + '_c'), a = sAppliedVal(sp);
-    const who = WHO[sp.node] || sp.node;
+    const c = $('set_' + sp.key + '_c'), a = sAppliedVal(sp), inp = $('set_' + sp.key);
+    const who = WHO[sp.node] || sp.node, g = sp.group || 'Other';
     const shown = a === undefined ? '' : (sp.type === 'bool' ? (a ? 'on' : 'off') : sShow(sp, a) + (sp.unit ? ' ' + sp.unit : ''));
-    if (a === undefined) { c.textContent = `Car: ${who} not running (applies when it starts)`; c.className = 'oncar off'; }
-    else if (sp.key in sSaved && !sSame(sp, a, sSaved[sp.key])) {
-      waiting++;
+    const label = CHECKS.includes(sp.key) ? 'Checkpoint ' + sp.key.slice(-1).toUpperCase() + ': ' : '';
+    if (a === undefined) {
+      (offByGroup[g] = offByGroup[g] || new Set()).add(who);
+      c.textContent = ''; c.className = 'oncar off'; inp.title = `The ${who} is not running: applies when it starts`;
+    } else if (sp.key in sSaved && !sSame(sp, a, sSaved[sp.key])) {
+      waitingKeys.add(sp.key);
       const late = Date.now() / 1000 - sSavedAt > 3;
-      c.textContent = late && sp.key === 'laps_target'
-        ? `Car is using ${shown}: the launch's laps:= wins until you save here again`
-        : `Car is using ${shown}, applying…`;
-      c.className = 'oncar wait';
-    } else { c.textContent = `✓ Car is using ${shown}`; c.className = 'oncar ok'; }
+      c.textContent = label + (late && sp.key === 'laps_target'
+        ? `car is using ${shown}: the launch's laps:= wins until you save here again`
+        : `car is using ${shown}, applying…`);
+      c.className = 'oncar wait'; inp.title = '';
+    } else { c.textContent = ''; c.className = 'oncar ok'; inp.title = `Car is using ${shown}`; }
   }
+  sGroups().forEach((g, i) => {
+    const off = offByGroup[g], n = $('spnote' + i);
+    n.textContent = off ? `The ${[...off].join(' and ')} ${off.size > 1 ? 'are' : 'is'} not running: changes here apply when ${off.size > 1 ? 'they start' : 'it starts'}.` : '';
+  });
+  sTabMarks(waitingKeys);
   $('snote').textContent = Object.keys(sSaved).length ? 'saved on the car' : 'race.yaml values';
-  return waiting;
+  return waitingKeys.size;
 }
 async function loadSettings() {
   try {
@@ -768,8 +1073,17 @@ $('sreset').onclick = async () => {
 // ---------------------------------------------------------------- live updates
 async function tick() {
   let s;
-  try { s = await (await fetch('/status.json', { cache: 'no-store' })).json(); }
-  catch { $('mode').textContent = 'car not reachable'; $('mode').className = 'pill bad'; return; }
+  try {
+    const res = await fetch('/status.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status);
+    s = await res.json();
+  } catch {
+    const off = carState && !carState.race;
+    $('mode').textContent = off ? 'race not running' : 'race monitor not reachable';
+    $('mode').className = 'pill' + (off ? '' : ' bad');
+    renderControls(null); renderSectors(null);
+    return;
+  }
   if (!built && s.labels) { buildCheckpoints(s.labels); built = true; }
   if (s.layout_version !== layoutVersion) {
     if (!editing) await loadLayout();
@@ -850,11 +1164,11 @@ async function tick() {
     $('elapsed').textContent = r.current ? fmt(r.current.elapsed_s) : (r.state === 'racing' ? 'to Start' : '–');
     $('best').textContent = r.best_valid_lap ? `${fmt(r.best_valid_lap.lap_time_s)} (L${r.best_valid_lap.lap})` : '–';
     $('next').textContent = r.next_expected ? pretty(r.next_expected) : 'done';
-    $('flags').textContent = (r.current && r.current.flags.length) ? '⚠ ' + r.current.flags.join(' · ') : '';
+    $('flags').textContent = (r.current && r.current.flags.length) ? r.current.flags.join(' · ') : '';
     if (r.laps.length) {
       const bestLap = r.best_valid_lap ? r.best_valid_lap.lap : null;
       $('laps').innerHTML = r.laps.map(l => `<tr class="${l.lap === bestLap ? 'best' : ''}">
-        <td>${l.lap}${l.lap === bestLap ? ' ★' : ''}</td><td>${fmt(l.lap_time_s)}</td>
+        <td>${l.lap}${l.lap === bestLap ? ' <svg class="i" aria-label="best"><use href="#i-star"/></svg>' : ''}</td><td>${fmt(l.lap_time_s)}</td>
         <td class="${l.valid ? 'valid' : 'invalid'}">${l.valid ? 'valid' : 'invalid'}</td>
         <td>${[...(l.missing.length ? ['missing ' + l.missing.map(pretty).join(', ')] : []), ...l.out_of_order].join('; ') || ''}</td></tr>`).join('');
     } else $('laps').innerHTML = '<tr><td colspan="4" class="none">No laps yet.</td></tr>';
@@ -863,12 +1177,74 @@ async function tick() {
     $('next').textContent = '–'; $('flags').textContent = '';
   }
 
+  renderSectors(r);
   renderCalib(s.ring, r);
+  renderControls(r);
 
   // log
   $('log').innerHTML = s.log.length ? s.log.map(e =>
     `<li><time>${clock(e.t)}</time><b style="color:${COLORS[e.label] || 'inherit'}">${pretty(e.label)}</b></li>`).join('')
     : '<li class="none">Nothing seen yet</li>';
+}
+// ---------------------------------------------------------------- car panel (car_control.py, port 8000)
+// Same page whether it is opened on :8000 (car control, always on) or on :8080 (race GUI only).
+const CAR = location.port === '8000' ? '' : `http://${location.hostname}:8000`;
+let carState = null;
+const CAR_STATE = { waiting_for_start: 'waiting for START', racing: 'driving', finished: 'finished, car stopped' };
+function carSet(id, text, kind) { $(id).textContent = text; $(id).className = kind || ''; }
+async function carPoll() {
+  try {
+    const res = await fetch(CAR + '/car/status.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status);
+    carState = await res.json();
+  } catch {
+    carState = null;
+    carSet('c_base', '–'); carSet('c_race', '–'); carSet('c_cam', '–');
+    $('c_busy').textContent = 'Car control not answering (it starts by itself when the Pi boots).';
+    $('carpill').textContent = 'no car control'; $('carpill').className = 'pill bad';
+    for (const b of ['c_start', 'c_stop', 'c_stopall']) $(b).disabled = true;
+    return;
+  }
+  const s = carState;
+  carSet('c_base', s.base ? 'running' : 'off', s.base ? 'ok' : '');
+  carSet('c_race', s.race ? (s.gui ? 'running' : 'starting…') : 'off', s.race ? (s.gui ? 'ok' : 'wait') : '');
+  if (s.camera_ok) carSet('c_cam', `${(s.fps || 0).toFixed(1)} fps`, 'ok');
+  else carSet('c_cam', s.race && s.gui ? 'no images' : '–', s.race && s.gui ? 'bad' : '');
+  $('c_busy').textContent = s.busy ? s.busy + '…' : (s.identify ? 'The identify launch is running (Start car stops it).' : '');
+  const pill = s.busy ? ['working…', 'pill live'] : s.race && s.race_state ? [CAR_STATE[s.race_state] || s.race_state, 'pill' + (s.race_state === 'racing' ? ' live' : ' ok')]
+    : s.race || s.base ? ['partly running', 'pill'] : ['off', 'pill'];
+  $('carpill').textContent = pill[0]; $('carpill').className = pill[1];
+  $('c_start').disabled = !!s.busy || (s.race && s.base);
+  $('c_stop').disabled = !s.race;
+  $('c_stopall').disabled = !s.race && !s.base;
+  $('c_log').innerHTML = s.log.length ? s.log.map(e => `<li><time>${clock(e.t)}</time><span></span></li>`).join('')
+                                      : '<li class="none">Nothing yet.</li>';
+  s.log.forEach((e, i) => { $('c_log').children[i].lastChild.textContent = e.text; });
+}
+async function carAct(path, confirmText) {
+  if (confirmText && !confirm(confirmText)) return;
+  carSet('c_msg', '');
+  try {
+    const res = await fetch(CAR + path, { method: 'POST' });
+    const r = await res.json();
+    if (!res.ok) throw new Error(r.error || res.status);
+  } catch (e) { carSet('c_msg', 'Failed: ' + e.message, 'bad'); }
+  carPoll();
+}
+$('c_start').onclick = () => carAct('/car/start', 'Start the car? It drives as soon as it sees the START marker. Keep the track clear.');
+$('c_stop').onclick = () => carAct('/car/stop');
+$('c_stopall').onclick = () => carAct('/car/stop_all');
+carPoll(); setInterval(carPoll, 1000);
+
+// Sector strip: this lap's checkpoints in order, lit in the marker's colour once passed
+function renderSectors(r) {
+  const seq = r && r.sequence ? [ORDER[0], ...r.sequence, ORDER[ORDER.length - 1]] : ORDER;
+  const cur = r && r.current, passed = new Set(cur ? cur.checkpoints : []);
+  $('sectors').classList.toggle('invalid', !!(cur && cur.invalid));
+  $('sectors').innerHTML = seq.map(l => {
+    const st = cur && (l === ORDER[0] || passed.has(l)) ? 'done' : r && r.state !== 'finished' && r.next_expected === l ? 'next' : '';
+    return `<li class="${st}" style="--m:${COLORS[l] || 'var(--muted)'}"><span>${pretty(l)}</span></li>`;
+  }).join('');
 }
 // Car drawing: runs every animation frame and moves the car ALONG the track (not in straight lines)
 // toward the latest estimate, which keeps advancing between status updates at the section's speed.

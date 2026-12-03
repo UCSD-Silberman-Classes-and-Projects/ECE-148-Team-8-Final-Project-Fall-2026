@@ -134,8 +134,41 @@ def test_strict_order_start_goal_only_and_live_switch():
     assert [tr.on_marker(*e) for e in [('START', 0), ('A', 4), ('GOAL', 9)]] == ['race_started', 'unknown_label', 'lap_finished']
     tr.strict = False                   # GUI: Strict order off -> old behaviour (flags, Goal missed)
     tr.sequence = ['A']
-    assert [tr.on_marker(*e) for e in [('START', 12), ('START', 25)]] == ['lap_started', 'race_finished']
+    assert [tr.on_marker(*e) for e in [('START', 12), ('A', 16), ('START', 25)]] == ['lap_started', 'ok', 'race_finished']
     assert not tr.laps[1]['valid'] and 'Goal missed' in tr.laps[1]['out_of_order']
+
+
+
+def test_testing_document_with_strict_order_off():
+    """ECE 148 testing document: wrong sequences are invalid (markers shown 4 s apart)."""
+    def go(seq):
+        tr = LapTracker(laps_target=20, cooldown_s=3, min_lap_s=3, strict=False)
+        name = {'S': 'START', 'F': 'GOAL'}
+        out = [tr.on_marker(name.get(m, m), 4.0 * k) for k, m in enumerate(seq.split())]
+        return tr, out
+    tr, _ = go('S A B C F')
+    assert len(tr.laps) == 1 and tr.laps[0]['valid']
+    for seq in ('S B C F', 'S A C F', 'S A B F', 'S B A C F', 'S F'):
+        tr, _ = go(seq)
+        assert len(tr.laps) == 1 and not tr.laps[0]['valid'] and tr.best_valid_lap() is None, seq
+    tr, out = go('S B')
+    assert out[1] == 'out_of_order' and tr.status(8)['current']['invalid']          # invalid when B appears
+    tr, _ = go('A B C F')
+    assert not tr.started and tr.laps == []
+    tr, _ = go('S A B C')
+    assert tr.laps == [] and tr.current is not None
+    tr, out = go('S S A A B C F')                                                     # repeats: one valid lap
+    assert out[1] == 'repeat_start' and len(tr.laps) == 1 and tr.laps[0]['valid'] and tr.laps[0]['lap_time_s'] == 24
+    tr, _ = go('S A B C F S A B C F')
+    assert len(tr.laps) == 2 and all(l['valid'] for l in tr.laps)
+
+
+def test_strict_order_reports_the_last_ignored_marker():
+    tr = LapTracker(laps_target=1, min_lap_s=3, strict=True)
+    tr.on_marker('START', 0)
+    tr.on_marker('B', 5)
+    ig = tr.status(7)['last_ignored']
+    assert ig['label'] == 'B' and ig['waiting_for'] == 'A' and ig['age_s'] == 2
 
 
 if __name__ == '__main__':

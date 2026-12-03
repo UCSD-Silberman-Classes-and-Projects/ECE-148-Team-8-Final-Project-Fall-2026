@@ -3,7 +3,7 @@
 Follows the blue outer edge tape in circle mode (see lane_vision.py) and publishes the steering error on
 /centroid (Float32) with the class node's meaning, so the class lane_guidance_node steers from it
 unchanged. With no edge in view (the gap at each entry) it publishes `lost_bias`, a firmer left turn.
-Settings saved in the browser GUI (Race settings -> Lane following) apply live; the GUI's "Lane view"
+Settings saved in the browser GUI (Race settings -> Circle following) apply live; the GUI's "Lane view"
 shows what this node sees (/lane/debug_image/compressed). "Record Lane view" saves that view 2x per
 second to /home/projects/lane_frames/<time>/ for looking at a run afterwards.
 """

@@ -46,6 +46,7 @@ class LapManager(Node):
             ('output_cmd_topic', '/cmd_vel'),
             ('wait_for_start', True),   # hold zero throttle until the Start marker is seen
             ('strict_order', True),     # only the next expected marker counts; keep circling until it
+            ('motors_off', False),      # bench test: laps are timed, throttle stays at zero
             ('laps_override', 0),       # launch laps:=N; 0 = use the GUI's saved lap count / race.yaml
             ('checkpoints', ['A', 'B', 'C']),   # checkpoints a lap needs between START and GOAL
         ])
@@ -53,7 +54,7 @@ class LapManager(Node):
         # race.yaml values: what applies when a setting was never saved in the GUI (or after a reset)
         self.base = {'laps_target': int(gp('laps_target')), 'cooldown_s': float(gp('cooldown_s')),
                      'min_lap_s': float(gp('min_lap_s')), 'wait_for_start': bool(gp('wait_for_start')),
-                     'strict_order': bool(gp('strict_order'))}
+                     'strict_order': bool(gp('strict_order')), 'motors_off': bool(gp('motors_off'))}
         cps = [str(c).upper() for c in gp('checkpoints')]
         self.base.update({f'use_{c.lower()}': c in cps for c in ALL_CHECKPOINTS})
         self.laps_override = int(gp('laps_override'))
@@ -65,6 +66,7 @@ class LapManager(Node):
         self.zero_throttle = float(gp('zero_throttle'))
         self.results_dir = gp('results_dir')
         self.wait_for_start = self.base['wait_for_start']
+        self.motors_off = self.base['motors_off']
         self.stopped = False
         self.saved = False
         self.stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -74,6 +76,7 @@ class LapManager(Node):
         self.create_subscription(Twist, gp('input_cmd_topic'), self.on_cmd, 10)
         self.create_subscription(String, '/race/checkpoint', self.on_checkpoint, 10)
         self.create_subscription(String, SETTINGS_TOPIC, self.on_settings, SETTINGS_QOS)
+        self.create_subscription(String, '/race/command', self.on_command, 10)   # GUI: new_race / stop
         self.create_timer(0.5, self.publish_status)
         self.create_timer(0.05, self.hold_stop)
         self.get_logger().info(f'Lap manager ready: {self.tracker.laps_target} lap(s) of '
@@ -90,7 +93,7 @@ class LapManager(Node):
     def settings(self):
         out = {'laps_target': self.tracker.laps_target, 'cooldown_s': self.tracker.cooldown_s,
                'min_lap_s': self.tracker.min_lap_s, 'wait_for_start': self.wait_for_start,
-               'strict_order': self.tracker.strict}
+               'strict_order': self.tracker.strict, 'motors_off': self.motors_off}
         out.update({f'use_{c.lower()}': c in self.tracker.sequence for c in ALL_CHECKPOINTS})
         return out
 
@@ -111,6 +114,7 @@ class LapManager(Node):
         t.laps_target, t.cooldown_s, t.min_lap_s = int(new['laps_target']), float(new['cooldown_s']), float(new['min_lap_s'])
         self.wait_for_start = bool(new['wait_for_start'])
         t.strict = bool(new['strict_order'])
+        self.motors_off = bool(new['motors_off'])
         t.sequence = self.sequence_from(new)     # LapTracker reads it on every marker, so this is live
         changes = ', '.join(f'{k} {old[k]} -> {new[k]}' for k in new if new[k] != old[k])
         self.get_logger().info(f'Settings from the GUI applied: {changes}')
@@ -127,7 +131,34 @@ class LapManager(Node):
 
     def holding(self):
         """True while the car must not drive: before Start (if wait_for_start) or after the race."""
-        return self.stopped or (self.wait_for_start and not self.tracker.started)
+        return self.stopped or self.motors_off or (self.wait_for_start and not self.tracker.started)
+
+    def on_command(self, msg):
+        """From the GUI buttons. 'stop': end the race now and hold the car. 'new_race': save this race and
+        start a fresh one (waiting for START again, same settings)."""
+        cmd, t, log = msg.data.strip(), self.tracker, self.get_logger()
+        if cmd == 'stop':
+            self.stopped = True
+            self.stop_car()
+            if t.started and not t.done:
+                t.done, t.current = True, None
+                t.events.append({'t': self.now(), 'label': '-', 'outcome': 'race_finished', 'msg': 'stopped from the GUI'})
+                self.save_results()
+            log.info('STOPPED from the GUI: car held at zero throttle')
+        elif cmd == 'new_race':
+            self.stopped = True
+            self.stop_car()
+            if t.started:
+                self.save_results()
+            self.tracker = LapTracker(t.laps_target, t.cooldown_s, t.min_lap_s, sequence=list(t.sequence), strict=t.strict)
+            self.stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+            self.saved = False
+            self.stopped = False
+            log.info('NEW RACE from the GUI: waiting for START' + (' (motors off)' if self.motors_off else ''))
+        else:
+            log.warn(f'Unknown command from the GUI: {cmd!r}')
+            return
+        self.publish_status()
 
     def on_cmd(self, msg):
         if not self.holding():
@@ -173,6 +204,8 @@ class LapManager(Node):
     def publish_status(self):
         status = self.tracker.status(self.now())
         status['settings'] = self.settings()
+        status['motors_off'] = self.motors_off
+        status['stopped'] = self.stopped
         self.status_pub.publish(String(data=json.dumps(status)))
 
     def save_results(self):

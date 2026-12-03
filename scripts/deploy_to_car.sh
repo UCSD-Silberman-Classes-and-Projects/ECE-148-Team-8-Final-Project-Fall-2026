@@ -23,4 +23,9 @@ cd /home/projects/ros2_ws && colcon build --symlink-install --packages-select ra
 python3 src/race_checkpoints_pkg/test/test_lap_logic.py && python3 src/race_checkpoints_pkg/test/test_race_settings.py && python3 src/race_checkpoints_pkg/test/test_track_calib.py && python3 src/race_checkpoints_pkg/test/test_lane_vision.py
 IN
 EOF
+# the car control website (port 8000) runs the old code until restarted; its launches keep running
+if ssh "$HOST" "docker exec $CONTAINER pgrep -f '[c]ar_control'" >/dev/null; then
+  ssh "$HOST" "docker exec $CONTAINER pkill -TERM -f '[c]ar_control'"; sleep 2
+  ssh "$HOST" "CONTAINER=$CONTAINER bash -s" < scripts/start_car_control.sh
+fi
 echo "Deployed to $HOST:$CONTAINER"
