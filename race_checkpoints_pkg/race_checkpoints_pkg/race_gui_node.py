@@ -27,7 +27,7 @@ from std_msgs.msg import String
 from race_checkpoints_pkg.aruco_util import make_aruco
 from race_checkpoints_pkg import race_settings
 from race_checkpoints_pkg.track_layout import LayoutStore, handle_post
-from race_checkpoints_pkg.track_calib import RingCalibrator, handle_calib
+from race_checkpoints_pkg.track_calib import RingCalibrator, apply_learned, handle_calib
 
 LATCHED_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -70,6 +70,7 @@ class RaceGui(Node):
             ('layout_file', '/home/projects/race_config/track_layout.json'),
             ('settings_file', '/home/projects/race_config/race_settings.json'),
             ('calib_file', '/home/projects/race_config/ring_calib.json'),
+            ('auto_place', True),       # move the map's markers to the learned spots after every circle
         ])
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         self.labels = dict(zip([int(i) for i in gp('marker_ids')], [str(s).upper() for s in gp('marker_labels')]))
@@ -97,6 +98,7 @@ class RaceGui(Node):
         shared.calib = RingCalibrator(gp('calib_file'))
         if shared.calib.load_error:
             self.get_logger().warn(shared.calib.load_error + ' (starting calibration from scratch)')
+        self.auto_place = bool(gp('auto_place'))
         self.create_subscription(String, '/race/checkpoint', self.on_checkpoint, 10)
 
         # Race settings: saved from the browser, pushed live to lap_manager_node / checkpoint_detector_node
@@ -137,7 +139,16 @@ class RaceGui(Node):
             pass
 
     def on_checkpoint(self, msg):
-        self.shared.calib.on_marker(msg.data, time.time())
+        calib = self.shared.calib
+        before = calib.version
+        calib.on_marker(msg.data, time.time())
+        if self.auto_place and calib.version != before:          # a circle was just timed
+            labels = [self.labels[k] for k in sorted(self.labels)]
+            code, reply = apply_learned(calib, self.shared.layout, labels)
+            if code == 200 and reply.get('moved'):
+                self.get_logger().info(f"Markers placed on the map from driving: {', '.join(reply['moved'])}")
+            elif code != 200:
+                self.get_logger().warn(f"Auto-place skipped: {reply.get('error')}")
 
     def on_race(self, msg):
         try:

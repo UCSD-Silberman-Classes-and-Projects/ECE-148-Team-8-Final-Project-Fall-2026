@@ -43,6 +43,7 @@ class RingCalibrator:
         self.periods, self.samples = [], {}       # [s], {label: [frac rel. START]}
         self.last_start = None                     # time START was last seen
         self.pending = []                          # [(label, t)] since that START
+        self.warmup = True                         # this circle began from a standstill: don't learn from it
         self.fix = None                            # (label, t): last marker passed (for the car position)
         self.version = 0
         self.load_error = None
@@ -76,9 +77,18 @@ class RingCalibrator:
         label = str(label).upper()
         with self.lock:
             if label == START:
+                rolling = False
                 if self.last_start is not None:
                     p = t - self.last_start
-                    if self.min_p <= p <= self.max_p:          # one clean circle: learn from it
+                    med = self.period()
+                    too_long = p > self.max_p or (med is not None and p > 1.5 * med)   # stopped / START missed
+                    if p < self.min_p:                         # START seen twice in a row: same pass
+                        self.fix = (label, t)
+                        return
+                    rolling = not too_long
+                    if rolling and self.warmup:                # first circle after a standing start: slow
+                        self.warmup = False
+                    elif rolling:                              # one clean circle: learn from it
                         self.periods = (self.periods + [p])[-self.keep:]
                         for lbl, ts in self.pending:
                             f = (ts - self.last_start) / p
@@ -86,6 +96,8 @@ class RingCalibrator:
                                 self.samples[lbl] = (self.samples.get(lbl, []) + [f])[-self.keep:]
                         self.version += 1
                         self._save()
+                if not rolling:
+                    self.warmup = True
                 self.last_start, self.pending = t, []
             elif self.last_start is not None:
                 self.pending.append((label, t))
@@ -95,6 +107,7 @@ class RingCalibrator:
         with self.lock:
             self.periods, self.samples, self.pending = [], {}, []
             self.last_start = self.fix = None
+            self.warmup = True
             self.version += 1
             self._save()
 
@@ -173,6 +186,12 @@ def handle_calib(calib, layout, path, labels, race):
         return 404, {'error': 'not found'}
     if race and race.get('state') == 'racing':
         return 409, {'error': 'The race is running: marker positions are locked until it ends.'}
+    return apply_learned(calib, layout, labels)
+
+
+def apply_learned(calib, layout, labels):
+    """Moves the map's markers to where the car saw them (START stays put). Returns (http code, reply).
+    Also called automatically after every timed circle (auto-place), even mid-race."""
     learned = calib.status(time.time())['learned']
     if len(learned) < 2:
         return 400, {'error': 'Nothing learned yet: drive at least one full circle (START to START).'}

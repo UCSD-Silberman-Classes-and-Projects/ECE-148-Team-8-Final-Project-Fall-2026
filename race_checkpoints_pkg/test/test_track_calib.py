@@ -11,8 +11,11 @@ TMP = os.path.join(os.path.dirname(__file__), '_tmp_calib')
 
 
 def drive(cal, laps, period=10.0, spots=None, t0=100.0, jitter=()):
-    """Feed `laps` circles: START every `period` s, other markers at their spot (fraction of the circle)."""
+    """Feed `laps` learned circles: START every `period` s, other markers at their spot (fraction of the
+    circle). A slow warm-up circle (standing start, never learned) is driven first."""
     spots = spots or {'GOAL': 0.9}
+    cal.on_marker('START', t0 - 1.4 * period)
+    cal.on_marker('GOAL', t0 - 0.05 * period)      # way off: would spoil the average if it were learned
     t = t0
     for k in range(laps):
         p = period * (1 + (jitter[k % len(jitter)] if jitter else 0))
@@ -41,6 +44,20 @@ def test_nothing_learned_from_a_broken_circle():
     assert cal.status(500)['circles'] == 0 and cal.status(500)['learned'] == {}
     cal.on_marker('START', 501.0)                   # too short to be a circle (START seen twice)
     assert cal.status(501)['circles'] == 0
+
+
+def test_standing_start_and_stopped_circles_are_skipped():
+    cal = RingCalibrator()
+    drive(cal, 3, spots={'A': 0.2})
+    assert cal.status(0)['circles'] == 3
+    cal.on_marker('START', 1000.0)                 # car stopped after the race, new race: gap way too long
+    cal.on_marker('A', 1003.0)
+    cal.on_marker('START', 1014.0)                 # slow warm-up circle: not learned
+    assert cal.status(0)['circles'] == 3
+    cal.on_marker('A', 1016.0)
+    cal.on_marker('START', 1035.0)                 # 21 s, more than 1.5x the usual 10 s: START missed
+    assert cal.status(0)['circles'] == 3
+    assert abs(cal.status(0)['learned']['A']['frac'] - 0.2) < 0.01
 
 
 def test_circular_mean_wraps():
