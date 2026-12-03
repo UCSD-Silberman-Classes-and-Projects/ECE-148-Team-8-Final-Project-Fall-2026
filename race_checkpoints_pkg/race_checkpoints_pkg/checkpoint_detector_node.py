@@ -45,8 +45,8 @@ class CheckpointDetector(Node):
             ('marker_labels', ['START', 'A', 'B', 'C', 'GOAL']),
             ('process_hz', 10.0),
             ('process_width', 640),
-            ('min_area_frac', 0.002),   # marker area / image area; raise to only trigger when close
-            ('confirm_frames', 2),
+            ('min_area_frac', 0.007),   # marker area / image area; raise to only trigger when close
+            ('confirm_frames', 1),
             ('rearm_frames', 10),
             ('debug_image', True),
             ('debug_hz', 5.0),

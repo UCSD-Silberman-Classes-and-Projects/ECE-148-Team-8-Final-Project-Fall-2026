@@ -23,7 +23,7 @@ DEFAULTS = {
     'curve_bias': -0.5,                          # the ring's fixed turn (<0 = left, counterclockwise)
     'correction_limit': 0.4,                     # the edge may add at most this much more LEFT
     'correction_right': 0.25,                    # ...and take at most this much of the left turn away
-    'lost_bias': -0.9,                           # error with no edge in view (gap at each entry)
+    'lost_bias': -1.0,                           # error with no edge in view (gap at each entry)
     'blue_target_x': 0.80,                       # where the outer edge should sit (fraction of width)
     'blue_min_x': 0.35,                          # blue left of this is ignored (island line)
     'blue_h_low': 98, 'blue_h_high': 118, 'blue_s_min': 90, 'blue_v_min': 110,   # tape V 140-220, jeans V < 50

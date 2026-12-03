@@ -42,9 +42,9 @@ NO_CAMERA = (b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><re
 
 
 class Sim:
-    BASE = {'laps_target': 3, 'wait_for_start': True, 'cooldown_s': 3.0, 'min_area_frac': 0.002,
-            'confirm_frames': 2, 'use_a': True, 'use_b': True, 'use_c': True, 'strict_order': True,
-            'curve_bias': -0.5, 'lost_bias': -0.9, 'correction_limit': 0.4, 'correction_right': 0.25,
+    BASE = {'laps_target': 3, 'wait_for_start': True, 'cooldown_s': 3.0, 'min_area_frac': 0.007,
+            'confirm_frames': 1, 'use_a': True, 'use_b': True, 'use_c': True, 'strict_order': True,
+            'curve_bias': -0.5, 'lost_bias': -1.0, 'correction_limit': 0.4, 'correction_right': 0.25,
             'blue_target_x': 0.8, 'blue_min_x': 0.35, 'blue_s_min': 90, 'blue_v_min': 110, 'roi_top': 0.62,
             'record_lane': False}   # race.yaml
 

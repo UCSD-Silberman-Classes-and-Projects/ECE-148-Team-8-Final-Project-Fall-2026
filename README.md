@@ -35,7 +35,7 @@ OAK-D ──/camera/color/image_raw──┬─> lane_detection_node ─/centroi
                                          └── /race/debug_image (camera + overlay) <── /race/status (JSON)
 ```
 
-- **`checkpoint_detector_node`**: finds markers. A marker must be in view for 2 frames in a row, and close enough (`min_area_frac`), before it counts. It then publishes the label once per pass.
+- **`checkpoint_detector_node`**: finds markers. A marker counts once it is close enough (`min_area_frac`, 0.7 % of the frame) in `confirm_frames` frames in a row (1). It then publishes the label once per pass. While the race waits for START and START is in view, it re-sends START every second (so a START seen before the lap manager was listening still starts the race). Every sighting is also written to a trace (`/home/projects/marker_trace/trace_<time>.csv`: time, id, size, position, counted) for tuning the marker size.
 - **`lap_manager_node`** (logic in `lap_logic.py`, tested in `test/`): checks the checkpoint order and times the laps. It passes the lane-following commands through to the motors and holds zero throttle once the race is finished.
 - **`aruco_identify_node`**: test tool. It prints every marker the camera sees, with its ID and ArUco dictionary.
 
@@ -43,32 +43,31 @@ OAK-D ──/camera/color/image_raw──┬─> lane_detection_node ─/centroi
 
 ![Indoor roundabout track](docs/indoor_track.webp)
 
-Because of rain the race moved indoors, to a roundabout taped on a wood floor: a ring between an inner and an outer **blue** line, split into two lanes by **white** dashes, with **two entry roads** (yellow dashed centre lines) joining it.
+The track is a roundabout taped on a wood floor: a ring between an inner and an outer **blue** line, split into two lanes by **white** dashes, with **two entry roads** (yellow dashed centre lines) joining it.
 
 - **The car drives the outer lane, counterclockwise**, with the white dashes on its left and the blue outer edge on its right. It only drives the circle, never the entry roads.
-- Laps are short (roughly 10 s), so `min_lap_s` is now 3 s. Raise **Repeat window** or **Min marker size** in the GUI if a marker counts twice or from too far away.
+- Laps are short (roughly 10 s), so `min_lap_s` is now 3 s. Raise **Repeat window** or **Min marker size** in the GUI if a marker counts twice or from too far away; lower Min marker size if one is missed (0.7 % caught every marker on every circle on Dec 3).
 - Place the five markers around the ring in order. Then use **Edit markers** in the GUI to put them in the same spots on the map.
-- The GUI map shows it top-down like a street map (not to scale): white lines on the ring (solid edge, dashed lane divider), yellow centre lines and white yield lines on the two entries. The old outdoor track drawing is `docs/track_drawing.png`.
+- The GUI map shows it top-down like a street map (not to scale): white lines on the ring (solid edge, dashed lane divider), yellow centre lines and white yield lines on the two entries.
 
 ### Circle following (blue edge)
 
 The car only drives the circle: it must never turn off into the two straight entry roads. The white dashes were too sparse to steer from (no line in about half the frames), so this package has its own `lane_detection_node` (used by `race.launch.py` by default) that follows the **continuous blue outer edge tape**, kept at 80 % from the left (the car is in the outer lane, counterclockwise, with the edge on its right):
 
 - **Fixed ring turn:** the car always steers the ring's left turn (*Ring turn*, steering error −0.5). The blue edge only fine-tunes it: at most 0.4 more left (*Line may add left*) and at most 0.25 less left (*Line may ease the turn by*). Just before each entry the edge bends outward along the entry road, and the straights have blue edges too; without these limits the car follows them off the ring.
-- **Entry gaps:** where the edge is missing (each entry), the car steers a firmer left (*Turn with no line*, −0.9) until it sees the edge again.
+- **Entry gaps:** where the edge is missing (each entry), the car steers a firmer left (*Turn with no line*, −1.0) until it sees the edge again.
 - **Ignored:** blue left of 35 % (the island line), white and yellow tape, and dark blue (jeans: same hue as the tape but brightness below 50; the tape is 140–220).
 - It publishes `/centroid` with the class node's meaning, and the class `lane_guidance_node` steers from it, with the PID slightly changed for the ring in `race.yaml` (`lane_guidance_node`: Kp 0.60, Kd 0.15; class 0.52 / 0.21).
 - **Tune it live in the GUI** under Race settings → *Circle following*. Switch the camera card to **Lane view** to see it: magenta = blue tape, green = where the edge should be, red = the edge being followed, `LIMITED` = the edge wanted more than the limits allow.
 - **Record Lane view** saves that view twice a second on the car (`/home/projects/lane_frames/<time>/`) to look at a run afterwards.
 - Keep people out of the camera's view during a run (legs and bags in front of the car were the biggest problem in early tests).
-- **Old outdoor track** (one yellow centre line): `ros2 launch race_checkpoints_pkg race.launch.py lane:=class` runs the class detector and class steering as before.
 
 Tuned on Dec 2 (works, including the entries):
 
 | GUI name | Value | Change it when |
 |---|---|---|
 | Ring turn | −0.5 | circle too big: more negative; too tight: less negative |
-| Turn with no line | −0.9 | goes straight out at an entry: more negative; cuts into the island there: less negative (−0.7 was worse) |
+| Turn with no line | −1.0 | goes straight out at an entry: more negative; cuts into the island there: less negative (−0.7 was worse than −0.9, −1.0 better). With Kp 0.60, −1.0 is 60 % of full steering |
 | Line may ease the turn by | 0.25 | struggles to correct after an entry: raise (0.15 was too little); heads down a straight: lower |
 | Line may add left | 0.4 | drifts outward on the ring: raise |
 | Blue edge position | 80 % | too close to the edge: raise; too far in: lower |
@@ -150,7 +149,10 @@ Every 5 s it also prints `(camera OK, N frames checked)`. Stop it with Ctrl+C.
 3. Terminal 2: `source_ros2 && ros2 launch race_checkpoints_pkg race.launch.py`.
    - Quick test (car in the air): add `laps:=1`. Show Start (wheels spin), wait 3+ s, show Goal (wheels stop).
 
-Each lap is Start → A → B → C → Goal, timed from Start to Goal. Between Goal and the next Start the car keeps driving. A lap is valid only if A, B and C were seen in order and it ended at Goal. If Goal is missed, the next Start closes that lap as invalid ("Goal missed").
+Each lap is Start → A → B → C → Goal, timed from Start to Goal. Between Goal and the next Start the car keeps driving.
+
+- **Strict order (default, GUI: Strict order):** only the next marker counts. Any other sighting is ignored (logged as `ignored: still waiting for A`), and START / GOAL don't end the lap early: the car keeps circling until it sees the marker it needs. Every finished lap is valid; the lap time includes the extra circles (`extra_circles` in the results). If a marker can never be seen, the car circles until stopped. Tested Dec 3 by taking A, then B, C and GOAL off the track: nothing out of order ever counted.
+- **Strict order off:** markers count in any order; a lap is valid only if A, B and C were seen in order and it ended at Goal. If Goal is missed, the next Start closes that lap as invalid ("Goal missed").
 
 Results are saved after every lap to `/home/projects/race_results/race_<timestamp>.json` and `.csv` inside the container. To copy them to the Pi: `docker cp Hriday:/home/projects/race_results ~/`.
 
@@ -164,8 +166,9 @@ Change these in the GUI's **Race settings** card (see below), or set the default
 | `wait_for_start` | Wait for Start | true | zero throttle until the Start marker is seen |
 | `min_lap_s` | Shortest lap | 3.0 | a Start or Goal sooner than this after a lap starts is ignored |
 | `cooldown_s` | Repeat window | 3.0 | repeat sightings of a marker within this time count as one pass |
-| `min_area_frac` | Min marker size | 0.002 (0.2 % of frame) | minimum marker size as a fraction of the image; raise it if markers trigger from too far away |
-| `confirm_frames` | Frames to confirm | 2 | frames in a row a marker must be seen before it counts |
+| `min_area_frac` | Min marker size | 0.007 (0.7 % of frame) | minimum marker size as a fraction of the image; raise it if markers trigger from too far away, lower it if one is missed |
+| `confirm_frames` | Frames to confirm | 1 | frames in a row a marker must be seen before it counts (the camera gives ~6 fps, so a passing marker is often in view for 1-2 frames) |
+| `strict_order` | Strict order | true | only the next marker counts; others are ignored and the car keeps circling |
 
 ## Race settings from the GUI (applied live on the car)
 
