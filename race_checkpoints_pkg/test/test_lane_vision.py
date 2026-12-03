@@ -44,7 +44,7 @@ def cfg(**kw):
 
 
 def find(img, **kw):
-    kw.setdefault('entry_bend', 1.0)     # straight test stripes would look like an entry; tested on its own
+    kw.setdefault('entry_detect', False)   # straight test stripes would look like an entry; tested on its own
     return lane_vision.find_lines(img, cfg(**kw))[0]
 
 
@@ -61,12 +61,12 @@ def arc(img, pts, color=BLUE, width=14):
 
 def test_entry_ahead_when_the_edge_straightens():
     ring = arc(floor(), [(0.95, 0.99), (0.85, 0.85), (0.72, 0.72), (0.62, 0.64)])      # leans left: plain ring
-    res = find(ring, entry_bend=-0.06)
+    res = find(ring, entry_detect=True, entry_bend=-0.06)
     assert res['found'] and res['bend'] < -0.13 and not res['entry'] and res['error'] > -0.95
     entry = arc(floor(), [(0.80, 0.99), (0.79, 0.85), (0.82, 0.72), (0.90, 0.64)])     # turns out: entry road
-    res = find(entry, entry_bend=-0.06)
+    res = find(entry, entry_detect=True, entry_bend=-0.06)
     assert res['found'] and res['bend'] > -0.06 and res['entry'] and res['error'] == lane_vision.DEFAULTS['lost_bias']
-    assert not find(entry, entry_bend=1.0)['entry']                                    # 1 = off
+    assert not find(entry, entry_detect=False, entry_bend=-0.06)['entry']              # switched off
 
 
 def test_follows_the_outer_edge_not_the_island_line():

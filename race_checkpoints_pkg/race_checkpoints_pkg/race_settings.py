@@ -53,11 +53,15 @@ SPEC = [
      'label': 'Turn with no line', 'unit': '',
      'help': 'Used while the blue edge is out of view (the gap at each entry). Goes straight out at an entry: '
              'more negative. Cuts into the island there: less negative.'},
-    {'key': 'entry_bend', 'node': 'lane', 'group': 'Circle following', 'type': 'float', 'min': -1.0, 'max': 1.0,
+    {'key': 'entry_detect', 'node': 'lane', 'group': 'Circle following', 'type': 'bool',
      'label': 'Entry detection', 'unit': '',
+     'help': 'On: when the blue edge straightens out before an entry, the car takes the gap turn early '
+             'instead of drifting out. Off: it only turns harder once the edge is gone (the Dec 3 behaviour).'},
+    {'key': 'entry_bend', 'node': 'lane', 'group': 'Circle following', 'type': 'float', 'min': -1.0, 'max': 1.0,
+     'label': 'Entry detection: edge lean', 'unit': '',
      'help': 'When the blue edge leans less than this, an entry is ahead and the car takes the gap turn early '
              '(ring: -0.13 to -0.32, entries: -0.05 and up). Still drifts out at entries: lower it (e.g. -0.09). '
-             'Takes the gap turn on the plain ring: raise it. 1 = off.'},
+             'Takes the gap turn on the plain ring: raise it.'},
     {'key': 'correction_limit', 'node': 'lane', 'group': 'Circle following', 'type': 'float', 'min': 0.0, 'max': 9.0,
      'label': 'Line may add left', 'unit': '',
      'help': 'The blue edge may add at most this much left turn (car drifting outward).'},

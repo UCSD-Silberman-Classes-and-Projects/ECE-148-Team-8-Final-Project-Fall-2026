@@ -45,7 +45,7 @@ class Sim:
     BASE = {'laps_target': 3, 'wait_for_start': True, 'cooldown_s': 3.0, 'min_area_frac': 0.007,
             'confirm_frames': 1, 'use_a': True, 'use_b': True, 'use_c': True, 'strict_order': True,
             'motors_off': False, 'auto_place': True,
-            'curve_bias': -0.5, 'lost_bias': -1.0, 'entry_bend': -0.06, 'correction_limit': 0.4, 'correction_right': 0.25,
+            'curve_bias': -0.5, 'lost_bias': -1.0, 'entry_detect': True, 'entry_bend': -0.06, 'correction_limit': 0.4, 'correction_right': 0.25,
             'blue_target_x': 0.8, 'blue_min_x': 0.35, 'blue_s_min': 90, 'blue_v_min': 110, 'roi_top': 0.62,
             'record_lane': False}   # race.yaml
 

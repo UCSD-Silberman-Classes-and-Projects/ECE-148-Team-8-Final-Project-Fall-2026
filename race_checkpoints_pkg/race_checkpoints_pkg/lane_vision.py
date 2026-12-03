@@ -24,6 +24,7 @@ DEFAULTS = {
     'correction_limit': 0.4,                     # the edge may add at most this much more LEFT
     'correction_right': 0.25,                    # ...and take at most this much of the left turn away
     'lost_bias': -1.0,                           # error with no edge in view (gap at each entry)
+    'entry_detect': True,                        # on/off: take the gap turn early when an entry is ahead
     'entry_bend': -0.06,                         # edge leaning less than this = entry ahead: gap turn early
     'blue_target_x': 0.80,                       # where the outer edge should sit (fraction of width)
     'blue_min_x': 0.35,                          # blue left of this is ignored (island line)
@@ -86,7 +87,7 @@ def find_lines(frame_bgr, cfg, last_x=None):
         # Entry ahead: on the ring the outer edge leans clearly (its far end further left than its near
         # end, bend -0.13 to -0.32 measured); where it turns out along an entry road it straightens
         # (-0.05 to +0.26). Easing the turn there is what drifted the car out, so turn like in the gap.
-        if bends[k] is not None and bends[k] > float(cfg['entry_bend']):
+        if cfg.get('entry_detect', True) and bends[k] is not None and bends[k] > float(cfg['entry_bend']):
             res.update(entry=True, error=float(cfg['lost_bias']))
     return res, frame_bgr, mask, y0
 

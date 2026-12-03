@@ -72,7 +72,7 @@ The white dashes were too sparse to steer from (no line in about half the frames
 
 - **Fixed ring turn:** the car always steers the ring's left turn (*Ring turn*, steering error −0.5). The blue edge only fine-tunes it: at most 0.4 more left (*Line may add left*) and at most 0.25 less left (*Line may ease the turn by*). Just before each entry the edge bends outward along the entry road, and the straights have blue edges too; without these limits the car follows them off the ring.
 - **Entry gaps:** where the edge is missing (each entry), the car steers a firmer left (*Turn with no line*, −1.0) until it sees the edge again. With Kp 0.60 that is 60 % of full steering.
-- **Entry detection (new, not yet tried on the track):** on the ring the edge in the image leans clearly (its far end is left of its near end: "bend" −0.13 to −0.32); just before an entry it straightens out (−0.05 and up) as it turns away along the entry road. When the bend is above *Entry detection* (−0.06), the car takes the gap turn early, before it starts drifting out. **Set it to 1 to switch it off.**
+- **Entry detection (new, not yet tried on the track):** on the ring the edge in the image leans clearly (its far end is left of its near end: "bend" −0.13 to −0.32); just before an entry it straightens out (−0.05 and up) as it turns away along the entry road. When the bend is above *Entry detection: edge lean* (−0.06), the car takes the gap turn early, before it starts drifting out. **Switch it on or off** with *Entry detection* (Race quick switches or Race settings → Circle following); off = the Dec 3 behaviour.
 - **Ignored:** blue left of 35 % (the island line), white and yellow tape, and dark blue (jeans: same hue as the tape but brightness below 50; the tape is 140–220).
 - **See what it sees:** switch the camera card to **Lane view**: magenta = blue tape, green = where the edge should be, red = the edge being followed, `LIMITED` = the edge wanted more than the limits allow.
 - **Record Lane view** saves that view twice a second on the car (`/home/projects/lane_frames/<time>/`) to look at a run afterwards.
@@ -84,7 +84,8 @@ All of these are **live settings** (page → Race settings → *Circle following
 |---|---|---|
 | Ring turn | −0.5 | circle too big: more negative; too tight: less negative |
 | Turn with no line | −1.0 | goes straight out at an entry: more negative (next try −1.3); cuts into the island there: less negative (−0.7 was worse) |
-| Entry detection | −0.06 | still drifts out at entries: lower (e.g. −0.09); takes the gap turn on the plain ring: raise; 1 = off |
+| Entry detection | on | off = the Dec 3 behaviour (only turns harder once the edge is gone) |
+| Entry detection: edge lean | −0.06 | still drifts out at entries: lower (e.g. −0.09); takes the gap turn on the plain ring: raise |
 | Line may ease the turn by | 0.25 | struggles to correct after an entry: raise (0.15 was too little); heads down a straight: lower |
 | Line may add left | 0.4 | drifts outward on the ring: raise |
 | Blue edge position | 80 % | too close to the edge: raise; too far in: lower |
