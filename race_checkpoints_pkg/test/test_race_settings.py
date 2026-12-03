@@ -67,6 +67,17 @@ def test_message_round_trip_and_node_split():
     assert values == {'cooldown_s': 2.0}
 
 
+def test_saved_file_with_an_unknown_setting_keeps_the_rest():
+    import json, os, tempfile
+    from race_checkpoints_pkg.race_settings import SettingsStore
+    with tempfile.TemporaryDirectory() as d:
+        path = os.path.join(d, 'race_settings.json')
+        with open(path, 'w') as f:
+            json.dump({'values': {'laps_target': 5, 'no_such_setting': 1}, 'saved_at': 1.0}, f)
+        store = SettingsStore(path)
+        assert store.values == {'laps_target': 5} and store.load_error is None
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):

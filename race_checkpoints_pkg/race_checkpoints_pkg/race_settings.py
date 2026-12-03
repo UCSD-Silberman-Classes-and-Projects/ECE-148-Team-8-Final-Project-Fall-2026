@@ -158,7 +158,8 @@ class SettingsStore:
         try:
             with open(path, encoding='utf-8') as f:
                 data = json.load(f)
-            self.values = validate(data.get('values') or {})
+            # a setting this version does not know (e.g. saved on another branch) is skipped, not fatal
+            self.values = validate({k: v for k, v in (data.get('values') or {}).items() if k in BY_KEY})
             self.saved_at = data.get('saved_at')
             self.version = 1
         except FileNotFoundError:
