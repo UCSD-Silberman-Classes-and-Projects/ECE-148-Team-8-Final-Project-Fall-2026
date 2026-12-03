@@ -9,6 +9,7 @@ to /race/checkpoint too; the lap manager does not care where the labels come fro
 Also publishes /race/debug_image: the camera image with markers and race status drawn on it.
 """
 import json
+import os
 import time
 
 import cv2
@@ -49,6 +50,7 @@ class CheckpointDetector(Node):
             ('rearm_frames', 10),
             ('debug_image', True),
             ('debug_hz', 5.0),
+            ('trace_dir', '/home/projects/marker_trace'),   # '' = off; one CSV line per marker per frame
         ])
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         self.labels = dict(zip([int(i) for i in gp('marker_ids')], [str(s).upper() for s in gp('marker_labels')]))
@@ -60,6 +62,7 @@ class CheckpointDetector(Node):
         self.rearm_frames = int(gp('rearm_frames'))
         self.debug = bool(gp('debug_image'))
         self.debug_period = 1.0 / float(gp('debug_hz'))
+        self.trace = self.open_trace(str(gp('trace_dir')))
 
         self.detect = make_aruco(gp('aruco_dict'))
         self.bridge = CvBridge()
@@ -82,6 +85,21 @@ class CheckpointDetector(Node):
         self.create_subscription(String, SETTINGS_TOPIC, self.on_settings, LATCHED_QOS)
         self.echo_settings()
         self.get_logger().info(f'Watching {gp("image_topic")} for markers {self.labels}')
+
+    def open_trace(self, folder):
+        """Marker trace: every sighting (also too small or unknown ids), to tune min_area_frac from a run."""
+        if not folder:
+            return None
+        try:
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, time.strftime('trace_%Y%m%d_%H%M%S.csv'))
+            f = open(path, 'w', buffering=1)
+            f.write('t,id,label,area,x,y,counted\n')
+            self.get_logger().info(f'Marker trace: {path}')
+            return f
+        except OSError as e:
+            self.get_logger().warn(f'Marker trace off: {e}')
+            return None
 
     def settings(self):
         return {'min_area_frac': self.min_area_frac, 'confirm_frames': self.confirm_frames}
@@ -135,12 +153,15 @@ class CheckpointDetector(Node):
 
         visible = set()
         self.last_ids = {}
+        rows = []
         if ids is not None:
             for c, i in zip(corners, ids.flatten()):
                 i = int(i)
-                area = cv2.contourArea(c.reshape(-1, 2)) / float(w * h)
+                pts = c.reshape(-1, 2)
+                area = cv2.contourArea(pts) / float(w * h)
                 lbl = self.labels.get(i)
                 self.last_ids[i] = (lbl, area)
+                rows.append([i, lbl or '', area, pts[:, 0].mean() / w, pts[:, 1].mean() / h])
                 if lbl is None:
                     if now - self.unmapped_logged.get(i, 0) > 3.0:
                         self.unmapped_logged[i] = now
@@ -152,12 +173,14 @@ class CheckpointDetector(Node):
                     self.get_logger().info(f'{lbl} (id {i}) seen but too small/far '
                                            f'({area:.4f} < min_area_frac {self.min_area_frac})')
 
+        counted = set()
         for lbl in self.seen_count:
             if lbl in visible:
                 self.seen_count[lbl] += 1
                 self.absent_count[lbl] = 0
                 if self.armed[lbl] and self.seen_count[lbl] >= self.confirm_frames:
                     self.armed[lbl] = False
+                    counted.add(lbl)
                     self.pub.publish(String(data=lbl))
                     i = self.ids_by_label[lbl]
                     area = self.last_ids.get(i, (lbl, 0.0))[1]
@@ -167,6 +190,11 @@ class CheckpointDetector(Node):
                 self.absent_count[lbl] += 1
                 if self.absent_count[lbl] >= self.rearm_frames:
                     self.armed[lbl] = True
+
+        if self.trace and rows:
+            t = time.time()
+            for i, lbl, area, x, y in rows:
+                self.trace.write(f'{t:.3f},{i},{lbl},{area:.5f},{x:.3f},{y:.3f},{int(lbl in counted)}\n')
 
         if self.debug and now - self.last_debug >= self.debug_period and self.debug_pub.get_subscription_count():
             self.last_debug = now
