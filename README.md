@@ -105,7 +105,7 @@ Open **`http://ucsdrobocar-148-08.local:8000`** (or `http://<car IP>:8000`) from
 
 The map, laps, camera and settings fill in once the race is running. Port 8080 (`race_gui_node`) also shows the whole page on its own while the race runs.
 
-**Starting the server:** it starts by itself when the Pi boots (about a minute after power-on), once `bash scripts/install_autostart.sh` has been run from a laptop (one `@reboot` line in the Pi user's crontab, no sudo; boot log `~/car_control_boot.log`; undo: `ssh robocar "crontab -l | grep -v start_car_control | crontab -"`). By hand: `ssh robocar 'bash -s' < scripts/start_car_control.sh`. `deploy_to_car.sh` restarts it if it is running (its launches keep running). It starts and stops `ros2 launch` processes the same way the terminal commands below do, and it also shows launches started from a terminal.
+**Starting the server:** it does **not** start by itself yet: after every boot, run `bash ~/start_car_control.sh` on the Pi ([Startup](#startup-any-teammate-from-any-laptop), step 3). Optional, not installed: `bash scripts/install_autostart.sh` from a laptop makes it start about a minute after power-on (one `@reboot` line in the Pi user's crontab, no sudo; boot log `~/car_control_boot.log`; undo: `ssh robocar "crontab -l | grep -v start_car_control | crontab -"`). From a laptop: `ssh robocar 'bash -s' < scripts/start_car_control.sh`. `deploy_to_car.sh` restarts it if it is running (its launches keep running). It starts and stops `ros2 launch` processes the same way the terminal commands below do, and it also shows launches started from a terminal.
 
 ## Lap rules
 
@@ -223,7 +223,7 @@ Press **Stop everything** (or Ctrl+C both launches), then on the Pi: `sudo shutd
 | `identify.launch.py` | prints every marker the camera sees, Lane view, page | off |
 | `demo.launch.py` | fake 3-lap race to try the page (lap 2 skips B) | off (output goes to `/demo/cmd_vel`) |
 
-Quick bench test with the car in the air: `race.launch.py laps:=1`, show Start (wheels spin), wait 3+ s, show Goal (wheels stop).
+Quick bench test with the car in the air: `race.launch.py laps:=1`, show Start (wheels spin), then A, B, C, wait 3+ s after Start, show Goal (wheels stop). Only a valid lap counts, so with just Start and Goal first turn off A, B and C (*Checkpoints in a lap*, Lap timer tab).
 
 Notes: everything runs inside the ROS 2 container `Hriday` (ROS 2 Jazzy, `ROS_DOMAIN_ID=8`, set by `source_ros2`'s shell). `node_config.yaml` must have `camera_nav: 0`, because the race launch starts lane following itself.
 
