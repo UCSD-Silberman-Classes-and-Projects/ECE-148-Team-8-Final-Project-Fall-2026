@@ -28,9 +28,9 @@ def test_three_clean_laps_finish_and_stop():
     assert tr.best_valid_lap()['lap'] == 2
 
 
-def test_quick_test_one_lap_start_then_goal_stops():
+def test_quick_test_one_lap_start_then_goal_is_invalid():
     tr, out = run([('START', 0), ('GOAL', 9)], laps_target=1)
-    assert out == ['race_started', 'race_finished'] and tr.done
+    assert out == ['race_started', 'lap_finished'] and not tr.done   # invalid lap: does not count
     l = tr.laps[0]
     assert not l['valid'] and l['missing'] == ['A', 'B', 'C'] and l['reached_goal']
 
@@ -66,7 +66,7 @@ def test_missed_goal_closed_by_next_start():
     assert out[4] == 'lap_finished_goal_missed'
     l = tr.laps[0]
     assert not l['valid'] and l['missing'] == ['GOAL'] and 'Goal missed' in l['out_of_order']
-    assert tr.current['lap'] == 2 and tr.current['checkpoints'][0]['label'] == 'A'
+    assert tr.current['lap'] == 1 and tr.current['checkpoints'][0]['label'] == 'A'   # invalid: counter stays
 
 
 def test_checkpoints_between_goal_and_start_are_ignored():
@@ -96,11 +96,16 @@ def test_segment_averages_and_live_position_fields():
     assert st2['current'] is None and st2['last_checkpoint'] == 'GOAL' and st2['next_expected'] == 'START'
 
 
-def test_invalid_laps_still_count_toward_three():
+def test_invalid_laps_do_not_count_and_get_no_time():
     seq = [('START', 0), ('GOAL', 10), ('START', 12), ('GOAL', 22), ('START', 24), ('GOAL', 34)]
     tr, _ = run(seq)
-    assert tr.done and len(tr.laps) == 3 and tr.best_valid_lap() is None
-    assert tr.results()['valid_laps'] == 0
+    assert not tr.done and len(tr.laps) == 3 and tr.best_valid_lap() is None
+    assert all(l['lap'] == 1 and l['lap_time_s'] is None and l['elapsed_s'] == 10 for l in tr.laps)
+    st = tr.status(35)
+    assert st['laps_done'] == 0 and st['attempts'] == 3 and tr.results()['valid_laps'] == 0
+    tr2, _ = run(seq[:2] + lap(40, 2, 2, 2, 3))          # invalid, then a valid one: that is lap 1
+    assert [(l['lap'], l['valid'], l['lap_time_s']) for l in tr2.laps] == [(1, False, None), (1, True, 9)]
+    assert tr2.status(60)['laps_done'] == 1
 
 
 def test_start_goal_only_laps_are_valid():
@@ -134,7 +139,7 @@ def test_strict_order_start_goal_only_and_live_switch():
     assert [tr.on_marker(*e) for e in [('START', 0), ('A', 4), ('GOAL', 9)]] == ['race_started', 'unknown_label', 'lap_finished']
     tr.strict = False                   # GUI: Strict order off -> old behaviour (flags, Goal missed)
     tr.sequence = ['A']
-    assert [tr.on_marker(*e) for e in [('START', 12), ('A', 16), ('START', 25)]] == ['lap_started', 'ok', 'race_finished']
+    assert [tr.on_marker(*e) for e in [('START', 12), ('A', 16), ('START', 25)]] == ['lap_started', 'ok', 'lap_finished_goal_missed']
     assert not tr.laps[1]['valid'] and 'Goal missed' in tr.laps[1]['out_of_order']
 
 

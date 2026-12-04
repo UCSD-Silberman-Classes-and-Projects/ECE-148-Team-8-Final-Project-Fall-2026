@@ -10,7 +10,7 @@ checkpoint_detector_node:
     confirm_frames: 1        # consecutive frames needed before a sighting counts (~6 fps camera: keep it at 1)
     rearm_frames: 10         # frames out of view before the same marker can count again
     debug_image: true
-    debug_hz: 5.0
+    debug_hz: 10.0           # GUI camera view frame rate (only made while someone watches)
 
 lap_manager_node:
   ros__parameters:
@@ -38,6 +38,7 @@ lane_detection_node:
     lost_bias: -1.0          # live: error while the edge is out of view (gap at each entry)
     entry_detect: true       # live: on/off switch for entry detection
     entry_bend: -0.06        # live: edge straighter than this = entry ahead, take the gap turn early
+    edge_near: 0.0           # live: edge ends above this fraction of the band = heading at it, gap turn (0 = off; 0.45 tried Dec 3 evening: worse)
     correction_limit: 0.4    # live: the edge may add at most this much more left
     correction_right: 0.25   # live: ...and take at most this much of the left turn away
     blue_target_x: 0.80      # live: where the outer edge should sit (fraction of width)
@@ -46,6 +47,7 @@ lane_detection_node:
     blue_h_high: 118
     blue_s_min: 90           # live
     blue_v_min: 110          # live: tape 140-220, jeans < 50
+    bg_v_min: 140            # live: blue on floor darker than this = the rug, ignored (wood 159-229, rug 94-133; 0 = off)
     roi_top: 0.62            # live: search the image below this
     record_lane: false       # live: save the Lane view (2/s) to /home/projects/lane_frames
 

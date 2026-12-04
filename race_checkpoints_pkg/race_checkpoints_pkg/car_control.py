@@ -17,12 +17,15 @@ from a terminal, so the page shows the real state either way.
 """
 import json
 import os
+import signal
 import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from race_checkpoints_pkg import race_settings
 
 PORT = int(os.environ.get('CAR_CONTROL_PORT', '8000'))
 PROJECTS = os.environ.get('CAR_PROJECTS', '/home/projects')
@@ -36,15 +39,30 @@ ENV = (f'export ROS_DOMAIN_ID={DOMAIN}; source /opt/ros/$ROS_DISTRO/setup.bash; 
 BASE = '[r]os2 launch ucsd_robocar_nav2_pkg all_nodes'
 RACE = '[r]os2 launch race_checkpoints_pkg race'
 IDENTIFY = '[r]os2 launch race_checkpoints_pkg identify'
-BASE_WARMUP_S = 15.0       # camera + VESC need this long before the race nodes start (as in start_race.sh)
+SETTINGS_FILE = '/home/projects/race_config/race_settings.json'   # same file the race GUI uses
+BATTERY_FILE = '/tmp/vesc_battery.json'   # written every 2 s by our patched vesc_twist_node (car_patches/)
+BATTERY_EMPTY_V, BATTERY_FULL_V = 14.8, 16.8   # 0 % and 100 % (the team's choice)
+BATTERY_STALE_S = 10.0
+SETTINGS_LOCK = threading.Lock()   # offline saves one at a time
+BASE_WARMUP_S = 15.0      # camera + VESC need this long before the race nodes start (as in start_race.sh)
+
+
+def pids(pattern):
+    """PIDs matching `pattern`, never this server itself (it runs from race_checkpoints_pkg/lib too)."""
+    out = subprocess.run(['pgrep', '-f', pattern], stdout=subprocess.PIPE, text=True).stdout
+    return [int(p) for p in out.split() if int(p) not in (os.getpid(), os.getppid())]
 
 
 def running(pattern):
-    return subprocess.run(['pgrep', '-f', pattern], stdout=subprocess.DEVNULL).returncode == 0
+    return bool(pids(pattern))
 
 
 def pkill(sig, pattern):
-    subprocess.run(['pkill', f'-{sig}', '-f', pattern], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for pid in pids(pattern):
+        try:
+            os.kill(pid, getattr(signal, f'SIG{sig}'))
+        except ProcessLookupError:
+            pass
 
 
 def wait_gone(pattern, seconds):
@@ -152,8 +170,27 @@ class Controller:
             'gui': rs is not None, 'race_state': race.get('state'), 'laps_done': race.get('laps_done'),
             'laps_target': race.get('laps_target'), 'motors_off': race.get('motors_off'),
             'camera_ok': (rs or {}).get('camera_ok'), 'fps': (rs or {}).get('fps'),
+            'battery': battery(),
             'log': [{'t': t, 'text': x} for t, x in self.log[::-1]],
         }
+
+
+def battery_percent(volts):
+    """0 % at BATTERY_EMPTY_V, 100 % at BATTERY_FULL_V, linear, clamped."""
+    frac = (volts - BATTERY_EMPTY_V) / (BATTERY_FULL_V - BATTERY_EMPTY_V)
+    return round(100 * min(1.0, max(0.0, frac)))
+
+
+def battery():
+    """Latest VESC input voltage (written by the patched vesc_twist_node), or None if missing or old."""
+    try:
+        with open(BATTERY_FILE) as f:
+            b = json.load(f)
+        if time.time() - float(b['t']) > BATTERY_STALE_S:
+            return None
+        return {'v': float(b['v']), 'pct': battery_percent(float(b['v']))}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def race_status():
@@ -216,6 +253,16 @@ def make_handler(ctl, web_dir):
                 return self._json(409, {'error': f'Busy: {ctl.busy}'})
             self._json(200, {'ok': True})
 
+        def settings_offline(self, method, body):
+            """Race not running: read/save the saved settings file directly, so they can be checked and changed
+            before Start car (the race loads the file when it starts)."""
+            store = race_settings.SettingsStore(SETTINGS_FILE)
+            if method == 'GET':
+                return self._json(200, dict(race_settings.handle_get(store), offline=True, defaults=yaml_defaults()))
+            with SETTINGS_LOCK:
+                code, reply, _ = race_settings.handle_post(store, body or b'')
+            return self._json(code, dict(reply, offline=True))
+
         def proxy(self, method):
             """Pass the request on to the race GUI; streams (camera MJPEG) are copied as they arrive."""
             body = None
@@ -229,6 +276,8 @@ def make_handler(ctl, web_dir):
             except urllib.error.HTTPError as e:
                 resp, code = e, e.code
             except OSError:
+                if self.path.split('?')[0] == '/settings':
+                    return self.settings_offline(method, body)
                 return self._json(503, {'error': 'The race is not running (press Start car)'})
             try:
                 ctype = resp.headers.get('Content-Type', 'application/octet-stream')
@@ -248,6 +297,31 @@ def make_handler(ctl, web_dir):
             finally:
                 resp.close()
     return Handler
+
+
+YAML_NODES = {'lap_manager': 'lap_manager_node', 'detector': 'checkpoint_detector_node',
+              'lane': 'lane_detection_node', 'gui': 'race_gui_node'}
+CODE_DEFAULTS = {'motors_off': False, 'auto_place': True}   # not in race.yaml: the nodes' own defaults
+
+
+def yaml_defaults():
+    """What the race starts with for each setting that was never saved: race.yaml (+ node defaults)."""
+    out = dict(CODE_DEFAULTS)
+    try:
+        import yaml
+        with open(os.path.join(os.path.dirname(find_web_dir()), 'config', 'race.yaml'), encoding='utf-8') as f:
+            cfg = yaml.safe_load(f) or {}
+    except Exception:   # noqa: BLE001 - defaults are only a display aid
+        return out
+    for sp in race_settings.SPEC:
+        params = (cfg.get(YAML_NODES.get(sp['node'], ''), {}) or {}).get('ros__parameters', {}) or {}
+        if sp['key'] in params:
+            out[sp['key']] = params[sp['key']]
+    checks = ((cfg.get('lap_manager_node') or {}).get('ros__parameters') or {}).get('checkpoints')
+    if isinstance(checks, list):
+        for c in 'abc':
+            out['use_' + c] = c.upper() in checks
+    return out
 
 
 def find_web_dir():

@@ -113,7 +113,7 @@
   button:disabled { opacity: .4; cursor: not-allowed; }
 
   /* car + race controls */
-  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .tile { padding: 9px 11px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--line); min-width: 0;
           transition: background-color .25s, border-color .25s; }
   .tile span { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -121,6 +121,8 @@
   .tile b::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--line2); flex: none; }
   .tile b.ok { color: var(--ok); } .tile b.ok::before { background: var(--ok); }
   .tile b.bad { color: var(--bad); } .tile b.bad::before { background: var(--bad); }
+  .tile b.low { color: var(--warn); } .tile b.low::before { background: var(--warn); }
+  .tile:has(b.low) { background: rgba(255, 181, 71, .07); border-color: rgba(255, 181, 71, .25); }
   .tile b.wait { color: var(--warn); } .tile b.wait::before { background: var(--warn); animation: beat 1s ease-in-out infinite alternate; }
   .tile:has(b.ok) { background: rgba(74, 216, 138, .07); border-color: rgba(74, 216, 138, .22); }
   .tile:has(b.bad) { background: rgba(255, 97, 89, .08); border-color: rgba(255, 97, 89, .28); }
@@ -372,6 +374,7 @@
           <div class="tile"><span>Camera + VESC</span><b id="c_base">–</b></div>
           <div class="tile"><span>Race programs</span><b id="c_race">–</b></div>
           <div class="tile"><span>Camera images</span><b id="c_cam">–</b></div>
+          <div class="tile" title="VESC input voltage: 0 % = 14.8 V, 100 % = 16.8 V. Shown while camera + VESC run."><span>Battery</span><b id="c_batt">–</b></div>
         </div>
         <p id="c_busy" aria-live="polite"></p>
         <div class="carbtns">
@@ -829,7 +832,7 @@ function renderToggles() {
   for (const sp of sSpec.filter(x => x.type === 'bool')) {
     const inp = $('tg_' + sp.key);
     if (tBusy.has(sp.key)) continue;
-    const v = sp.key in sSaved ? sSaved[sp.key] : sAppliedVal(sp);
+    const a0 = sAppliedVal(sp), v = sp.key in sSaved ? sSaved[sp.key] : (a0 !== undefined ? a0 : sDefaults[sp.key]);
     inp.checked = !!v;
     const a = sAppliedVal(sp);
     $('tg_' + sp.key + '_l').classList.toggle('pending', a !== undefined && a !== !!v);
@@ -842,7 +845,7 @@ async function quickSave(sp, val) {
                                            body: JSON.stringify({ values: { [sp.key]: val } }) });
     const r = await res.json();
     if (!res.ok) throw new Error(r.error || res.status);
-    rMsg(`${sp.label}: ${val ? 'on' : 'off'} (saved, applied on the car)`, 'ok');
+    rMsg(`${sp.label}: ${val ? 'on' : 'off'} ` + (r.offline ? '(saved; the race uses it when it starts)' : '(saved, applied on the car)'), 'ok');
   } catch (e) { rMsg(`Could not save ${sp.label}: ${e.message}`, 'bad'); }
   tBusy.delete(sp.key);
   await loadSettings();
@@ -874,6 +877,8 @@ function renderControls(r) {
   const cur = r.current, next = r.next_expected ? pretty(r.next_expected) : '';
   if (r.state === 'waiting_for_start') set('Waiting for START' + (r.motors_off ? ' (motors off: the car will not drive)' : ''), 'wait');
   else if (r.state === 'finished') set(r.laps.length ? `Race over: ${r.laps.filter(l => l.valid).length} of ${r.laps.length} laps valid` : 'Race over', 'wait');
+  else if (!cur && r.laps.length && !r.laps[r.laps.length - 1].valid)
+    set(`Lap ${r.laps[r.laps.length - 1].lap} completed but INVALID (not counted): waiting for START`, 'bad');
   else if (!cur) set(`Lap ${r.laps_done} done: waiting for START`, 'ok');
   else if (cur.invalid) set(`Lap ${cur.lap}: INVALID (${cur.flags.join(' · ')})`, 'bad');
   else set(`Lap ${cur.lap}: on track, next ${next}` + (cur.extra_circles ? ` (circled ${cur.extra_circles}× extra)` : ''), 'ok');
@@ -884,7 +889,7 @@ function renderControls(r) {
 // ---------------------------------------------------------------- race settings
 // The car's nodes report what they are actually using (status.applied); the form shows that, and
 // each row says whether the car has picked up the saved value.
-let sSpec = null, sSaved = {}, settingsVersion = null, sApplied = {}, sSavedAt = 0;
+let sSpec = null, sSaved = {}, settingsVersion = null, sApplied = {}, sSavedAt = 0, sDefaults = {};
 const sChanged = new Set();
 const WHO = { lap_manager: 'lap timer', detector: 'marker detector', lane: 'lane detection', gui: 'GUI' };
 function sAppliedVal(spec) { const a = sApplied[spec.node]; return a && spec.key in a ? a[spec.key] : undefined; }
@@ -907,8 +912,8 @@ const SUB = {
   laps_target: 'Race', wait_for_start: 'Race', strict_order: 'Race', motors_off: 'Race',
   use_a: 'Checkpoints', use_b: 'Checkpoints', use_c: 'Checkpoints', min_lap_s: 'Timing', cooldown_s: 'Timing',
   auto_place: 'Map', min_area_frac: 'Detection', confirm_frames: 'Detection',
-  curve_bias: 'Steering', lost_bias: 'Steering', entry_detect: 'Steering', entry_bend: 'Steering', correction_limit: 'Steering', correction_right: 'Steering',
-  blue_target_x: 'Seeing the blue edge', blue_min_x: 'Seeing the blue edge', blue_v_min: 'Seeing the blue edge',
+  curve_bias: 'Steering', lost_bias: 'Steering', entry_detect: 'Steering', entry_bend: 'Steering', edge_near: 'Steering', correction_limit: 'Steering', correction_right: 'Steering',
+  blue_target_x: 'Seeing the blue edge', blue_min_x: 'Seeing the blue edge', blue_v_min: 'Seeing the blue edge', bg_v_min: 'Seeing the blue edge',
   blue_s_min: 'Seeing the blue edge', roi_top: 'Seeing the blue edge', record_lane: 'Recording',
 };
 const SUB_ORDER = ['Race', 'Checkpoints', 'Timing', 'Map', 'Detection', 'Steering', 'Seeing the blue edge', 'Recording'];
@@ -994,7 +999,7 @@ function sFill() {                  // show current values in inputs the user is
   for (const sp of sSpec) {
     const inp = $('set_' + sp.key);
     if (sChanged.has(sp.key) || document.activeElement === inp) continue;
-    const v = sp.key in sSaved ? sSaved[sp.key] : sAppliedVal(sp);
+    const a = sAppliedVal(sp), v = sp.key in sSaved ? sSaved[sp.key] : (a !== undefined ? a : sDefaults[sp.key]);
     if (v === undefined) { if (sp.type !== 'bool') { inp.value = ''; inp.placeholder = '–'; } continue; }
     if (sp.type === 'bool') inp.checked = !!v; else inp.value = sShow(sp, v);
   }
@@ -1032,6 +1037,7 @@ async function loadSettings() {
     const r = await (await fetch('/settings', { cache: 'no-store' })).json();
     if (!sSpec) { sSpec = r.spec; sBuild(); }
     sSaved = r.values || {}; settingsVersion = r.version; sSavedAt = r.saved_at || 0;
+    sDefaults = r.defaults || {};          // only sent while the race is off (race.yaml values)
     sFill(); sStatus();
   } catch { /* retried on the next status tick */ }
 }
@@ -1056,7 +1062,7 @@ $('sform').addEventListener('submit', async e => {
     if (!res.ok) { sMsg(reply.error || `Save failed (${res.status})`, 'bad'); $('ssave').disabled = false; return; }
     sClearChanged();
     sSaved = reply.values; settingsVersion = reply.version; sSavedAt = reply.saved_at;
-    sFill(); sStatus(); sMsg('Saved. Sending to the car…', 'ok');
+    sFill(); sStatus(); sMsg(reply.offline ? 'Saved. The race uses it when it starts.' : 'Saved. Sending to the car…', 'ok');
   } catch { sMsg('Car not reachable: not saved. Try again.', 'bad'); $('ssave').disabled = false; }
 });
 $('sreset').onclick = async () => {
@@ -1081,6 +1087,8 @@ async function tick() {
     const off = carState && !carState.race;
     $('mode').textContent = off ? 'race not running' : 'race monitor not reachable';
     $('mode').className = 'pill' + (off ? '' : ' bad');
+    sApplied = {};                       // nothing is running: no "car is using" values
+    if (!sSpec) await loadSettings(); else sStatus();
     renderControls(null); renderSectors(null);
     return;
   }
@@ -1166,10 +1174,10 @@ async function tick() {
     $('next').textContent = r.next_expected ? pretty(r.next_expected) : 'done';
     $('flags').textContent = (r.current && r.current.flags.length) ? r.current.flags.join(' · ') : '';
     if (r.laps.length) {
-      const bestLap = r.best_valid_lap ? r.best_valid_lap.lap : null;
-      $('laps').innerHTML = r.laps.map(l => `<tr class="${l.lap === bestLap ? 'best' : ''}">
-        <td>${l.lap}${l.lap === bestLap ? ' <svg class="i" aria-label="best"><use href="#i-star"/></svg>' : ''}</td><td>${fmt(l.lap_time_s)}</td>
-        <td class="${l.valid ? 'valid' : 'invalid'}">${l.valid ? 'valid' : 'invalid'}</td>
+      const bestAt = r.best_valid_lap ? r.best_valid_lap.attempt : null;   // invalid laps: no number, no time
+      $('laps').innerHTML = r.laps.map(l => `<tr class="${l.attempt === bestAt ? 'best' : ''}">
+        <td>${l.lap}${l.attempt === bestAt ? ' <svg class="i" aria-label="best"><use href="#i-star"/></svg>' : ''}</td><td>${l.valid ? fmt(l.lap_time_s) : 'no time'}</td>
+        <td class="${l.valid ? 'valid' : 'invalid'}">${l.valid ? 'valid' : 'completed, invalid (not counted)'}</td>
         <td>${[...(l.missing.length ? ['missing ' + l.missing.map(pretty).join(', ')] : []), ...l.out_of_order].join('; ') || ''}</td></tr>`).join('');
     } else $('laps').innerHTML = '<tr><td colspan="4" class="none">No laps yet.</td></tr>';
   } else {
@@ -1199,7 +1207,7 @@ async function carPoll() {
     carState = await res.json();
   } catch {
     carState = null;
-    carSet('c_base', '–'); carSet('c_race', '–'); carSet('c_cam', '–');
+    carSet('c_base', '–'); carSet('c_race', '–'); carSet('c_cam', '–'); carSet('c_batt', '–');
     $('c_busy').textContent = 'Car control not answering (it starts by itself when the Pi boots).';
     $('carpill').textContent = 'no car control'; $('carpill').className = 'pill bad';
     for (const b of ['c_start', 'c_stop', 'c_stopall']) $(b).disabled = true;
@@ -1210,6 +1218,9 @@ async function carPoll() {
   carSet('c_race', s.race ? (s.gui ? 'running' : 'starting…') : 'off', s.race ? (s.gui ? 'ok' : 'wait') : '');
   if (s.camera_ok) carSet('c_cam', `${(s.fps || 0).toFixed(1)} fps`, 'ok');
   else carSet('c_cam', s.race && s.gui ? 'no images' : '–', s.race && s.gui ? 'bad' : '');
+  const b = s.battery;
+  if (b) carSet('c_batt', `${b.pct}% · ${b.v.toFixed(2)} V`, b.pct >= 30 ? 'ok' : b.pct >= 15 ? 'low' : 'bad');
+  else carSet('c_batt', s.base ? 'no reading' : '–');
   $('c_busy').textContent = s.busy ? s.busy + '…' : (s.identify ? 'The identify launch is running (Start car stops it).' : '');
   const pill = s.busy ? ['working…', 'pill live'] : s.race && s.race_state ? [CAR_STATE[s.race_state] || s.race_state, 'pill' + (s.race_state === 'racing' ? ' live' : ' ok')]
     : s.race || s.base ? ['partly running', 'pill'] : ['off', 'pill'];

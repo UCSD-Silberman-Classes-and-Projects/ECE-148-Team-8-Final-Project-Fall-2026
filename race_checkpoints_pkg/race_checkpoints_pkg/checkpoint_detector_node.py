@@ -6,7 +6,9 @@ and it is only re-armed after it has been out of view for `rearm_frames` frames.
 
 Any other detector (e.g. a custom start/finish sign model) can publish 'START' / 'A' / ...
 to /race/checkpoint too; the lap manager does not care where the labels come from.
-Also publishes /race/debug_image: the camera image with markers and race status drawn on it.
+Also publishes the race GUI's live view: /race/view/compressed (JPEG, markers drawn, only while someone
+watches) and /race/visible (JSON list of the marker labels in view, any size). The GUI then needs no
+camera subscription or ArUco detection of its own: one less copy of every 3 MB camera frame.
 """
 import json
 import os
@@ -18,7 +20,7 @@ from cv_bridge import CvBridge
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import String
 
 from race_checkpoints_pkg.race_settings import DETECTOR_ECHO_TOPIC, SETTINGS_TOPIC, for_node, parse_message
@@ -27,7 +29,7 @@ from race_checkpoints_pkg.race_settings import DETECTOR_ECHO_TOPIC, SETTINGS_TOP
 LATCHED_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
-from race_checkpoints_pkg.aruco_util import make_aruco  # noqa: F401 (re-exported for older imports)
+from race_checkpoints_pkg.aruco_util import draw_markers, make_aruco
 
 # Camera frames are ~3 MB: best-effort QoS drops ~90% of them (lost DDS fragments). Use reliable.
 CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
@@ -49,7 +51,8 @@ class CheckpointDetector(Node):
             ('confirm_frames', 1),
             ('rearm_frames', 10),
             ('debug_image', True),
-            ('debug_hz', 5.0),
+            ('debug_hz', 10.0),
+            ('jpeg_quality', 70),
             ('trace_dir', '/home/projects/marker_trace'),   # '' = off; one CSV line per marker per frame
         ])
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
@@ -62,6 +65,7 @@ class CheckpointDetector(Node):
         self.rearm_frames = int(gp('rearm_frames'))
         self.debug = bool(gp('debug_image'))
         self.debug_period = 1.0 / float(gp('debug_hz'))
+        self.quality = int(gp('jpeg_quality'))
         self.trace = self.open_trace(str(gp('trace_dir')))
 
         self.detect = make_aruco(gp('aruco_dict'))
@@ -80,9 +84,11 @@ class CheckpointDetector(Node):
         self.last_ids = {}
 
         self.pub = self.create_publisher(String, '/race/checkpoint', 10)
-        self.debug_pub = self.create_publisher(Image, '/race/debug_image', 1)
+        self.view_pub = self.create_publisher(CompressedImage, '/race/view/compressed', 1)
+        self.visible_pub = self.create_publisher(String, '/race/visible', 10)
         self.create_subscription(Image, gp('image_topic'), self.on_image, CAMERA_QOS)
         self.create_subscription(String, '/race/status', self.on_status, 10)
+        self.create_subscription(String, '/race/command', self.on_command, 10)
         self.echo_pub = self.create_publisher(String, DETECTOR_ECHO_TOPIC, LATCHED_QOS)
         self.create_subscription(String, SETTINGS_TOPIC, self.on_settings, LATCHED_QOS)
         self.echo_settings()
@@ -108,6 +114,14 @@ class CheckpointDetector(Node):
 
     def echo_settings(self):
         self.echo_pub.publish(String(data=json.dumps(self.settings())))
+
+    def on_command(self, msg):
+        """New race: every marker can count again straight away (also one the car stopped next to)."""
+        if msg.data.strip() == 'new_race':
+            for lbl in self.armed:
+                self.armed[lbl], self.seen_count[lbl], self.absent_count[lbl] = True, 0, self.rearm_frames
+            self.race_state = 'waiting_for_start'
+            self.get_logger().info('New race: all markers re-armed')
 
     def on_settings(self, msg):
         """Settings saved in the browser GUI: apply now (no restart needed)."""
@@ -136,7 +150,7 @@ class CheckpointDetector(Node):
             lines.append(f"lap {cur['lap']}: {cur['elapsed_s']:.1f}s  seen {'-'.join(cur['checkpoints']) or '-'}")
             lines += [f'! {f}' for f in cur['flags']]
         for lap in s['laps'][-3:]:
-            lines.append(f"L{lap['lap']} {lap['lap_time_s']:.2f}s {'VALID' if lap['valid'] else 'INVALID'}")
+            lines.append(f"L{lap['lap']} {lap['lap_time_s']:.2f}s VALID" if lap['valid'] else f"L{lap['lap']} INVALID")
         best = s.get('best_valid_lap')
         lines.append(f"best: L{best['lap']} {best['lap_time_s']:.2f}s" if best else 'best: -')
         self.status_lines = lines
@@ -207,15 +221,17 @@ class CheckpointDetector(Node):
             for i, lbl, area, x, y in rows:
                 self.trace.write(f'{t:.3f},{i},{lbl},{area:.5f},{x:.3f},{y:.3f},{int(lbl in counted)}\n')
 
-        if self.debug and now - self.last_debug >= self.debug_period and self.debug_pub.get_subscription_count():
+        # live view for the race GUI: what is in view (any size, as before), and the picture while watched
+        in_view = sorted(lbl for lbl, _ in self.last_ids.values() if lbl)
+        self.visible_pub.publish(String(data=json.dumps(in_view)))
+        if self.debug and now - self.last_debug >= self.debug_period and self.view_pub.get_subscription_count():
             self.last_debug = now
-            if ids is not None:
-                cv2.aruco.drawDetectedMarkers(frame, corners, ids)
-            for k, line in enumerate(self.status_lines):
-                y = 22 + 22 * k
-                cv2.putText(frame, line, (8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4)
-                cv2.putText(frame, line, (8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 1)
-            self.debug_pub.publish(self.bridge.cv2_to_imgmsg(frame, 'bgr8'))
+            draw_markers(frame, corners, ids, self.labels)
+            ok, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, self.quality])
+            if ok:
+                msg_out = CompressedImage(format='jpeg', data=buf.tobytes())
+                msg_out.header = msg.header
+                self.view_pub.publish(msg_out)
 
 
 def main(args=None):

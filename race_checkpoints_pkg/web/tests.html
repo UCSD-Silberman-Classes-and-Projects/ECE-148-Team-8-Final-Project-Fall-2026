@@ -125,14 +125,15 @@
     <h2>Set up</h2>
     <p id="rules" class="note">–</p>
     <ul class="note">
+      <li><b>Run</b> sets everything up by itself: saves the test settings (below), starts the car if needed (about 20 s) and starts a fresh race. <b>Motors are on</b>: the car drives once it sees START, and the page stops it when the result is in (or on Cancel test).</li>
       <li>These tests expect <b>Strict order off</b> (a wrong sequence makes the lap <i>invalid</i>). The final demo uses it <b>on</b>.</li>
-      <li><b>Motors off</b> keeps the car still while you hold markers up to the camera.</li>
+      <li>Lay the test's markers out on the track (leave out the skipped ones), or hold them up to the camera.</li>
       <li>Hold each marker in front of the camera until it ticks off, then take it away. Wait for the countdown before the next one:
           the same marker within <span class="cd">3</span> s counts once, and FINISH within <span class="sl">3</span> s of START is ignored.</li>
     </ul>
     <div class="bar">
       <span id="setupmsg" class="grow note" aria-live="polite"></span>
-      <button id="restore" type="button" title="Strict order on, motors on: back to the final demo setup">Restore demo settings</button>
+      <button id="restore" type="button" title="Strict order on, and puts back what Prepare changed (motors, wait for START, checkpoints, laps)">Restore demo settings</button>
       <button id="prepare" type="button" class="primary">Prepare for testing</button>
     </div>
   </section>
@@ -210,11 +211,13 @@ const TESTS = [
       return [ok, ok ? `Invalid: missing ${r.laps[0].missing.map(x => SHOW[x] || x).join(', ')}.` : lapsText(r, f)];
     } },
   { id: 'nostart', name: 'No START', seq: 'A B C F', expect: 'No lap begins and no lap time is recorded.',
+    settings: { wait_for_start: false },   // the car must drive without seeing START
     check: r => {
       const ok = r.state === 'waiting_for_start' && r.laps.length === 0 && !r.current;
       return [ok, ok ? 'No lap began, no lap time recorded (markers before START are ignored).' : lapsText(r)];
     } },
   { id: 'nofinish', name: 'No FINISH', seq: 'S A B C', expect: 'Waits for FINISH; does not report a completed lap.',
+    keepDriving: true,   // the point: the car keeps going, still waiting for FINISH; stop it yourself
     check: r => {
       const ok = r.laps.length === 0 && r.current && r.next_expected === 'GOAL';
       return [!!ok, ok ? `Waiting for FINISH (lap ${r.current.lap} open, A-B-C seen); no completed lap.` : lapsText(r)];
@@ -229,7 +232,7 @@ const TESTS = [
       return [!!ok, ok ? `Valid lap (${fmt(r.laps[0].lap_time_s)}); the 2nd START (${s2.outcome}) did not restart the timer, the 2nd A (${a2.outcome}) did not advance.`
                        : lapsText(r) + (s2 ? ` 2nd START: ${s2.outcome}.` : '') + (a2 ? ` 2nd A: ${a2.outcome}.` : '')];
     } },
-  { id: 'twolaps', name: 'Two consecutive laps', seq: 'S A B C F S A B C F', expect: 'Two separate completed laps and lap times.',
+  { id: 'twolaps', name: 'Two consecutive laps', seq: 'S A B C F S A B C F', laps: 2, expect: 'Two separate completed laps and lap times.',
     check: r => {
       const ok = r.laps.length === 2 && r.laps.every(l => l.valid);
       return [ok, ok ? `Two valid laps: ${fmt(r.laps[0].lap_time_s)} and ${fmt(r.laps[1].lap_time_s)}.` : lapsText(r)];
@@ -269,7 +272,7 @@ function cfg(key) {
 }
 function renderRules() {
   const r = status && status.race;
-  if (!r) { $('rules').innerHTML = 'The lap timer is not running: start the car from <b>Car control</b> first.'; return; }
+  if (!r) { $('rules').innerHTML = 'The lap timer is not running. <b>Run</b> on a test starts it.'; return; }
   const strict = cfg('strict_order'), motors = cfg('motors_off');
   $('rules').innerHTML = `Now: <b class="${strict ? 'bad' : 'ok'}">Strict order ${strict ? 'ON' : 'off'}</b> · `
     + `<b class="${motors ? 'ok' : 'warnc'}">Motors ${motors ? 'off (car stays still)' : 'ON: the car drives after START'}</b> · `
@@ -278,27 +281,112 @@ function renderRules() {
   document.querySelectorAll('.sl').forEach(e => e.textContent = cfg('min_lap_s') ?? 3);
 }
 async function postSettings(values, msg) {
+  let ok = false;
   try {
     const res = await fetch('/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ values }) });
     const r = await res.json(); if (!res.ok) throw new Error(r.error || res.status);
-    $('setupmsg').textContent = msg; $('setupmsg').className = 'grow note ok';
+    $('setupmsg').textContent = msg; $('setupmsg').className = 'grow note ok'; ok = true;
   } catch (e) { $('setupmsg').textContent = 'Could not save: ' + e.message; $('setupmsg').className = 'grow note bad'; }
   await loadSettings();
+  return ok;
 }
-$('prepare').onclick = () => postSettings({ strict_order: false, motors_off: true, wait_for_start: true, use_a: true, use_b: true,
-                                             use_c: true, laps_target: 50 }, 'Ready: strict order off, motors off, A/B/C on, 50 laps.');
-$('restore').onclick = () => postSettings({ strict_order: true, motors_off: false }, 'Demo settings: strict order on, motors on.');
+const PREP = { strict_order: false, motors_off: false, wait_for_start: true, use_a: true, use_b: true, use_c: true, laps_target: 50 };
+const DEMO = { strict_order: true, motors_off: false, wait_for_start: true, use_a: true, use_b: true, use_c: true, laps_target: 3 };
+const CAR = location.port === '8000' ? '' : `http://${location.hostname}:8000`;   // car control (start/stop)
+function rememberBefore() {                           // what Prepare changes, once, for Restore
+  if (localStorage.getItem('prearranged_before')) return;
+  const before = {};
+  for (const k of Object.keys(PREP)) { const v = cfg(k); if (v !== undefined) before[k] = v; }
+  localStorage.setItem('prearranged_before', JSON.stringify(before));
+}
+const want = t => Object.assign({}, PREP, (t && t.settings) || {});   // a test may change some (No START)
+async function prepare(t) {
+  rememberBefore();
+  const v = want(t);
+  return postSettings(v, `Ready: strict order off, motors ON, wait for START ${v.wait_for_start ? 'on' : 'OFF'}, A/B/C on, 50 laps.`);
+}
+$('prepare').onclick = () => prepare(null);
+$('restore').onclick = async () => {
+  const before = JSON.parse(localStorage.getItem('prearranged_before') || 'null');
+  const vals = Object.assign({}, DEMO, before || {}, { strict_order: true });   // the demo always runs strict
+  if (!confirm(`Restore: strict order on, motors ${vals.motors_off ? 'off' : 'ON'}, wait for START ${vals.wait_for_start ? 'on' : 'off'}, `
+               + `${vals.laps_target} laps?`)) return;
+  await postSettings(vals, `Restored: strict order on, motors ${vals.motors_off ? 'off' : 'on'}, ${vals.laps_target} laps.`);
+  localStorage.removeItem('prearranged_before');
+};
 
 // ---------------------------------------------------------------- running a test
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let starting = false;
+function setupNote(text, kind) {
+  $('active').hidden = false; $('instr').textContent = text; $('instr').className = kind || '';
+}
+async function autoSetup(t) {
+  // 1. the test settings (motors off etc.), saved before anything starts so the car cannot drive
+  $('atitle').textContent = `${TESTS.indexOf(t) + 1}. ${t.name}`; $('aexpect').textContent = 'Expected: ' + t.expect;
+  $('steps').innerHTML = ''; $('verdict').textContent = ''; $('vtext').textContent = ''; $('live').textContent = ''; $('seen').textContent = '';
+  const v = want(t);
+  setupNote(`Setting up: strict order off, motors on, wait for START ${v.wait_for_start ? 'on' : 'OFF'}, A/B/C on…`);
+  const need = Object.entries(v).some(([k, x]) => cfg(k) !== x);
+  if (need && !(await prepare(t))) { setupNote('Could not save the test settings (see above).', 'bad'); return false; }
+  // 2. the lap timer: start the car if it is not running
+  if (!(status && status.race)) {
+    setupNote('Starting the car (camera + race, about 20 s; it drives once it sees START)…');
+    let res;
+    try { res = await fetch(CAR + '/car/start', { method: 'POST' }); } catch (e) { res = null; }
+    if (!res || (!res.ok && res.status !== 409)) {
+      setupNote('Could not start the car: is car control running? (on the Pi: bash ~/start_car_control.sh)', 'bad'); return false;
+    }
+    for (let i = 0; i < 120 && !(status && status.race); i++) {
+      await sleep(500); await poll();
+      setupNote(`Starting the car (camera + race, about 20 s; it drives once it sees START)… ${Math.round(i / 2)} s`);
+    }
+    if (!(status && status.race)) { setupNote('The race did not come up within 60 s: check the Race monitor page.', 'bad'); return false; }
+    await loadSettings();
+  }
+  // 3. the running lap timer must be using the test settings (it loads them at start, or live):
+  //    above all Wait for START, so the car only moves once START is seen
+  for (let i = 0; i < 20 && !(cfg('wait_for_start') === v.wait_for_start && cfg('strict_order') === false); i++) { await sleep(250); await poll(); }
+  if (cfg('wait_for_start') !== v.wait_for_start) { setupNote('The lap timer has not taken the Wait for START setting yet: not starting the test.', 'bad'); return false; }
+  $('instr').className = '';
+  return true;
+}
 async function startTest(t) {
-  if (!status || !status.race) { alert('The lap timer is not running: start the car from Car control first.'); return; }
-  if (cfg('strict_order')) { if (!confirm('Strict order is ON, but these tests expect it off. Run anyway?')) return; }
-  if (!cfg('motors_off') && !confirm('Motors are ON: the car will drive after START. Continue?')) return;
-  const res = await fetch('/race/new', { method: 'POST' });
-  if (!res.ok) { alert('Could not start a new race.'); return; }
+  if (starting) return;
+  const drives = want(t).wait_for_start ? 'The car drives once it sees START' : 'The car drives STRAIGHT AWAY (no START needed)';
+  if (!confirm(`Run "${t.name}"? ${drives} (motors on). Car on the track, hands clear?`)) return;
+  starting = true; run = null; renderList();
+  try { if (!(await autoSetup(t))) return; } finally { starting = false; }
+  const oldRace = status && status.race ? status.race.race_id : null;
+  let res;
+  try { res = await fetch('/race/new', { method: 'POST' }); } catch (e) { alert('Car not answering: could not start a new race.'); return; }
+  if (!res.ok) { const r = await res.json().catch(() => ({})); alert('Could not start a new race: ' + (r.error || res.status)); return; }
   run = { test: t, steps: t.seq.split(' ').map(m => NAME[m]), idx: 0, seen: [], simulated: false,
-          lastAt: 0, doneAt: 0, checked: false, ready: false, stepOut: [] };
+          lastAt: 0, doneAt: 0, checked: false, ready: false, stepOut: [], oldRace, raceId: null };
+  saveRun(); showRun(true);
+}
+// The test in progress is kept in the browser, so a reload / switching pages or tabs picks it up again
+// (the race itself keeps running on the car).
+function saveRun() {
+  if (!run) { localStorage.removeItem('prearranged_run'); return; }
+  localStorage.setItem('prearranged_run', JSON.stringify(Object.assign({}, run, { test: run.test.id, savedAt: Date.now() })));
+}
+function restoreRun() {
+  const s = JSON.parse(localStorage.getItem('prearranged_run') || 'null');
+  const t = s && TESTS.find(x => x.id === s.test);
+  if (!t || Date.now() - s.savedAt > 3600e3) { localStorage.removeItem('prearranged_run'); return; }
+  run = Object.assign(s, { test: t });
+  showRun(false);
+  if (run.checked && results[t.id]) {
+    const res = results[t.id];
+    $('verdict').textContent = res.pass ? 'PASS' : 'FAIL'; $('verdict').className = res.pass ? 'ok' : 'bad';
+    $('vtext').textContent = res.text; $('nextbtn').hidden = TESTS.indexOf(t) >= TESTS.length - 1;
+  }
+}
+function showRun(scroll) {
+  const t = run.test;
   $('active').hidden = false; $('verdict').textContent = ''; $('vtext').textContent = ''; $('nextbtn').hidden = true;
+  $('instr').className = '';
   $('atitle').textContent = `${TESTS.indexOf(t) + 1}. ${t.name}`;
   $('aexpect').textContent = 'Expected: ' + t.expect;
   $('sim').innerHTML = '';
@@ -306,11 +394,14 @@ async function startTest(t) {
     const b = document.createElement('button'); b.type = 'button'; b.textContent = m; b.title = 'Simulate ' + SHOW[NAME[m]];
     b.onclick = () => simulate(NAME[m]); $('sim').appendChild(b);
   }
-  renderSteps(); $('active').scrollIntoView({ behavior: 'smooth' });
+  renderSteps(); if (scroll) $('active').scrollIntoView({ behavior: 'smooth' });
 }
 async function simulate(label) {
-  run && (run.simulated = true);
-  await fetch('/race/marker', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) });
+  if (run) { run.simulated = true; saveRun(); }
+  try {
+    const res = await fetch('/race/marker', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ label }) });
+    if (!res.ok) { const r = await res.json().catch(() => ({})); $('wait').textContent = `Could not simulate ${SHOW[label] || label}: ${r.error || res.status}`; }
+  } catch (e) { $('wait').textContent = 'Could not simulate: car not answering'; }
   poll();
 }
 function renderSteps() {
@@ -321,19 +412,27 @@ function tickRun() {
   if (!run || !status) return;
   const r = status.race;
   if (!r) return;
-  if (!run.ready) {                                   // wait for the fresh race (counter back at 0)
-    if (r.state === 'waiting_for_start' && r.seen_n === 0) run.ready = true; else { $('instr').textContent = 'Starting a fresh race…'; return; }
+  if (!run.ready) {                                   // wait for the fresh race (a new race id)
+    const fresh = r.race_id ? r.race_id !== run.oldRace : (r.state === 'waiting_for_start' && r.seen_n === 0);
+    if (fresh) { run.ready = true; run.raceId = r.race_id; } else { $('instr').textContent = 'Starting a fresh race…'; return; }
+  }
+  if ((run.raceId && r.race_id !== run.raceId) || r.seen_n < run.seen.length) {   // a new race from elsewhere
+    $('instr').textContent = 'The race was restarted from another page: press Run again for this test.'; $('instr').className = 'bad';
+    return;
   }
   for (const e of r.recent) {                          // new sightings since the test began
-    if (e.n <= run.seen.length) continue;
+    if (e.n <= run.seen.length || run.checked) continue;
     run.seen.push(e); run.lastAt = Date.now();
     if (run.idx < run.steps.length && e.label === run.steps[run.idx]) run.stepOut[run.idx++] = e.outcome;
   }
   renderSteps();
+  // Driving: the attempt is over once the lap timer has finished the test's lap(s), even if a marker was
+  // missed (otherwise the missed one would be ticked off on the next lap and two laps get mixed up)
+  if (!run.checked && r.laps.length >= (run.test.laps || 1) && run.test.id !== 'nofinish') { check(); }
   const left = 3.5 - (Date.now() - run.lastAt) / 1000;
   if (run.idx < run.steps.length) {
     const next = run.steps[run.idx];
-    $('instr').textContent = `Show ${SHOW[next]} now` + (run.idx === 0 ? '' : ` (${run.idx} of ${run.steps.length} done)`);
+    $('instr').textContent = `Next: ${SHOW[next]} (drive past it or hold it up)` + (run.idx === 0 ? '' : ` · ${run.idx} of ${run.steps.length} done`);
     $('wait').textContent = run.lastAt && left > 0 ? `Take the last marker away and wait ${left.toFixed(1)} s…` : '';
     const sb = [...$('sim').children]; sb.forEach(b => b.classList.toggle('primary', NAME[b.textContent] === next));
   } else {
@@ -341,6 +440,7 @@ function tickRun() {
     if (!run.doneAt) run.doneAt = Date.now();
     if (!run.checked && Date.now() - run.doneAt > 1500) check();
   }
+  saveRun();
   $('live').innerHTML = liveText(r);
   $('seen').textContent = run.seen.length ? 'Lap timer got: ' + run.seen.map(e => `${SHOW[e.label] || e.label} (${e.outcome.replace(/_/g, ' ')})`).join(' → ') : '';
 }
@@ -356,22 +456,36 @@ function check() {
   if (!run || !status || !status.race) return;
   const [pass, text] = run.test.check(status.race, run.seen);
   run.checked = true;
-  const full = text + (run.simulated ? ' (simulated markers)' : '');
+  const missed = run.steps.slice(run.idx).map(l => SHOW[l]);
+  const full = text + (!pass && missed.length ? ` Not seen by the lap timer: ${missed.join(', ')}.` : '')
+             + (run.simulated ? ' (simulated markers)' : '');
   results[run.test.id] = { pass, text: full, at: Date.now() };
-  save();
+  save(); saveRun();
   $('verdict').textContent = pass ? 'PASS' : 'FAIL'; $('verdict').className = pass ? 'ok' : 'bad';
   $('vtext').textContent = full;
   const i = TESTS.indexOf(run.test);
   $('nextbtn').hidden = i >= TESTS.length - 1;
   renderList();
+  if (run.test.keepDriving) $('wait').textContent = 'Car keeps driving (still waiting for FINISH). Press Cancel test to stop it.';
+  else endRace();
+}
+async function endRace() {           // the test is over: stop the car (zero throttle), camera keeps running
+  try {
+    const res = await fetch('/race/stop', { method: 'POST' });
+    $('wait').textContent = res.ok ? 'Car stopped (test over).' : 'Could not stop the car: press Stop car on the Race monitor!';
+  } catch (e) { $('wait').textContent = 'Could not stop the car: press Stop car on the Race monitor!'; }
 }
 $('check').onclick = check;
-$('cancel').onclick = () => { run = null; $('active').hidden = true; renderList(); };
+$('cancel').onclick = () => { if (run) endRace(); run = null; saveRun(); $('active').hidden = true; renderList(); };
 $('nextbtn').onclick = () => { const i = TESTS.indexOf(run.test); startTest(TESTS[i + 1]); };
 $('clearres').onclick = () => { if (confirm('Clear all test results?')) { results = {}; save(); renderList(); } };
 
 // ---------------------------------------------------------------- list + markdown
+let listSig = '';
 function renderList() {
+  const sig = JSON.stringify([results, run && run.test.id]);
+  if (sig === listSig) return;        // rebuilding every poll ate clicks and reset the Markdown box
+  listSig = sig;
   $('list').innerHTML = TESTS.map((t, i) => {
     const res = results[t.id];
     return `<tr class="${run && run.test === t ? 'active' : ''}"><td>${i + 1}. ${t.name}</td>`
@@ -395,6 +509,7 @@ $('copy').onclick = async () => {
   catch (e) { $('md').select(); document.execCommand('copy'); $('copy').textContent = 'Copied'; }
   setTimeout(() => $('copy').textContent = 'Copy as Markdown', 1500);
 };
+restoreRun();
 loadSettings().then(poll); setInterval(poll, 500); setInterval(loadSettings, 3000);
 </script>
 </body>

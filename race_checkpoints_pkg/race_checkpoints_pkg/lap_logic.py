@@ -3,7 +3,8 @@
 Each lap: START -> A -> B -> C -> GOAL. START begins a lap (the first START begins the race),
 GOAL ends it, and the lap time runs from START to GOAL. Between GOAL and the next START the car
 keeps driving. If GOAL is missed, the next START closes that lap as invalid ("Goal missed") so
-the race cannot stall. After `laps_target` finished laps the tracker is done.
+the race cannot stall. Only valid laps count: an invalid lap gets no lap time and does not move the
+lap counter (the next attempt has the same lap number). After `laps_target` valid laps the tracker is done.
 
 Strict order (`strict=True`): only the next expected marker counts. Any other sighting is ignored
 completely (no flag), and START / GOAL do not end the lap early: the car keeps circling until it
@@ -36,9 +37,12 @@ class LapTracker:
         self.recent = []          # last sightings: {'n', 'label', 'outcome'}
 
     # ------------------------------------------------------------------ helpers
+    def valid_count(self):
+        return sum(1 for lap in self.laps if lap['valid'])
+
     def _new_lap(self, t):
         self.current = {
-            'lap': len(self.laps) + 1,
+            'lap': self.valid_count() + 1,      # invalid attempts do not move the lap counter
             'start_t': t,
             'checkpoints': [],      # [{'label', 't', 'split_s'}]
             'out_of_order': [],     # human-readable flags
@@ -162,10 +166,13 @@ class LapTracker:
         if not reached_goal:
             missing.append(GOAL)
             flags.append('Goal missed')
+        valid = order == self.sequence and reached_goal
         self.laps.append({
             'lap': cur['lap'],
-            'lap_time_s': round(t - cur['start_t'], 3),
-            'valid': order == self.sequence and reached_goal,
+            'attempt': len(self.laps) + 1,
+            'lap_time_s': round(t - cur['start_t'], 3) if valid else None,   # invalid laps get no time
+            'elapsed_s': round(t - cur['start_t'], 3),                        # raw, for the results file
+            'valid': valid,
             'reached_goal': reached_goal,
             'order': order,
             'missing': missing,
@@ -179,7 +186,7 @@ class LapTracker:
         self.current = None
 
     def _check_done(self):
-        if len(self.laps) >= self.laps_target:
+        if self.valid_count() >= self.laps_target:
             self.done = True
             self.current = None
         return self.done
@@ -224,7 +231,8 @@ class LapTracker:
             }
         return {
             'state': 'finished' if self.done else ('racing' if self.started else 'waiting_for_start'),
-            'laps_done': len(self.laps),
+            'laps_done': self.valid_count(),
+            'attempts': len(self.laps),
             'laps_target': self.laps_target,
             'next_expected': self.next_expected(),
             'sequence': list(self.sequence),
@@ -237,17 +245,19 @@ class LapTracker:
             'since_last_s': round(now - self.last_event[1], 2) if self.last_event else None,
             'segment_avg_s': self.segment_averages(),
             'current': cur,
-            'laps': [{k: lap[k] for k in ('lap', 'lap_time_s', 'valid', 'missing', 'out_of_order')}
+            'laps': [{k: lap[k] for k in ('lap', 'attempt', 'lap_time_s', 'valid', 'missing', 'out_of_order')}
                      for lap in self.laps],
-            'best_valid_lap': ({'lap': best['lap'], 'lap_time_s': best['lap_time_s']} if best else None),
+            'best_valid_lap': ({'lap': best['lap'], 'attempt': best['attempt'], 'lap_time_s': best['lap_time_s']}
+                               if best else None),
         }
 
     def results(self):
         best = self.best_valid_lap()
         return {
             'laps_target': self.laps_target,
-            'laps_completed': len(self.laps),
-            'valid_laps': sum(1 for lap in self.laps if lap['valid']),
+            'laps_completed': self.valid_count(),
+            'attempts': len(self.laps),
+            'valid_laps': self.valid_count(),
             'finished': self.done,
             'best_valid_lap': best['lap'] if best else None,
             'best_valid_lap_time_s': best['lap_time_s'] if best else None,

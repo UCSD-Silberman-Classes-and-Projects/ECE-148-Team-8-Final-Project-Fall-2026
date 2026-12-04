@@ -111,6 +111,8 @@ The map, laps, camera and settings fill in once the race is running. Port 8080 (
 
 Each lap is Start → A → B → C → Goal, timed from Start to Goal. Between Goal and the next Start the car keeps driving.
 
+**Only valid laps count.** An invalid lap is listed as *completed, invalid (not counted)* with no lap time, the lap counter does not move (the next attempt has the same lap number), and the race ends after N **valid** laps. The results file keeps the invalid lap's raw time as `elapsed_s`.
+
 - **Strict order on (final demo):** only the next marker counts. Any other sighting is ignored (*Ignored B … still waiting for A*), and START / GOAL don't end the lap early: the car keeps circling until it sees the marker it needs. Every finished lap is valid; the lap time includes the extra circles (`extra_circles` in the results). Tested Dec 3 by taking A, then B, C and GOAL off the track: nothing out of order ever counted.
 - **Strict order off (testing document):** markers count in any order; a lap is valid only if A, B and C were seen in order and it ended at Goal. A wrong marker makes the lap invalid the moment it counts. If Goal is missed, the next Start closes that lap as invalid ("Goal missed"). A START shown again before any checkpoint of the lap is a repeat (same lap, timer keeps running).
 - **Only Start and Goal:** turn off A, B and C (*Checkpoints in a lap* in Race settings). A lap is then START → GOAL and still valid; the map hides the unused markers.
@@ -121,10 +123,11 @@ Results are saved after every lap to `/home/projects/race_results/race_<timestam
 
 The page's **Pre-arranged tests** link opens `/tests`, which walks through the 10 tests of the testing document:
 
-1. **Prepare for testing** sets Strict order off, Motors off, A/B/C on and 50 laps. **Restore demo settings** puts Strict order and the motors back on.
-2. Pick a test: it starts a fresh race and shows the markers to hold up one by one ("Show B now"). Each step ticks off when the lap timer gets that marker, with what it did with it (*out of order*, *duplicate*, …). A countdown says when to show the next one, so a repeat isn't merged with the one before.
-3. After the last marker it checks the result itself: **PASS/FAIL** and the *Our result* text. Results stay in the browser; **Copy as Markdown** gives the document's table with *Our result* filled in.
-4. No markers at hand: **Simulate** S/A/B/C/F buttons (results are marked "simulated").
+1. **Run** on a test sets everything up by itself: saves the test settings (Strict order off, **motors on**, Wait for START on, A/B/C on, 50 laps), starts the car if the race isn't running (~20 s), and starts a fresh race. The car drives once it sees START. Lay out only that test's markers on the track (or hold them up).
+2. The step chips tick off as the lap timer gets each marker, with what it did with it (*out of order*, *duplicate*, …).
+3. The test is judged as soon as the lap timer finishes the lap (two laps for *Two consecutive laps*), so a marker missed on this lap is never ticked off on the next one; a FAIL lists the markers the lap timer never got. The page then stops the car (zero throttle). **PASS/FAIL** and the *Our result* text stay in the browser; **Copy as Markdown** gives the document's table with *Our result* filled in. **Restore demo settings** puts Strict order back on and the other values as they were.
+4. Special cases: **No START** turns Wait for START off (the car must drive without START; take START off the track). **No FINISH** is judged after C and leaves the car driving, still waiting for FINISH: stop it with **Cancel test**. **Repeated markers** needs someone to show START and A to the camera again right after the car passes them.
+5. A running test survives switching tabs or reloading the page; **New race** (each Run) also clears the Detections list and re-arms every marker. No markers at hand: **Simulate** S/A/B/C/F buttons (results are marked "simulated").
 
 The same 10 sequences are also unit tests (`test/test_lap_logic.py`), run by every deploy.
 
@@ -154,38 +157,78 @@ Lap timer and marker settings:
 | `confirm_frames` | Frames to confirm | 1 | frames in a row a marker must be seen (the camera gives ~6 fps, so a passing marker is often in view for 1-2 frames) |
 | `auto_place` | Move map markers automatically | true | learned marker positions move the map markers |
 
-## Startup (quick checklist)
+## Startup (any teammate, from any laptop)
 
-1. **Power on** the car (charged battery: the VESC cuts throttle below ~10.5 V) and turn on the laptop's Mobile Hotspot. Wait ~1 min for the Pi to join.
-2. **Deploy the latest code** (only after changing anything in this repo). From the repo root in Git Bash on the laptop: `bash scripts/deploy_to_car.sh` (copies the package into the container, builds it, runs the unit tests). Settings and marker positions saved on the page are already on the car.
-3. Open **`http://ucsdrobocar-148-08.local:8000`**, press **Start car**, wait for the map and camera to fill in.
-4. Show the car the START marker (or drive past it) to release the throttle. It stops by itself after the last lap.
+Everything below works from any laptop with a terminal (macOS/Linux Terminal, Windows PowerShell or Git Bash). No repo or setup needed. The car is the shared class Pi; ask the team for the `pi` password.
 
-**Emergency stop:** **Stop car** on the page. Without the page: Ctrl+C the race launch, then send zero throttle in case the VESC is still holding the last command:
+### 1. Power and network
+1. Charge the battery (the VESC cuts throttle below ~10.5 V; the page's Battery tile shows 0 % = 14.8 V, 100 % = 16.8 V).
+2. Turn on the hotspot the car joins (our laptop's Mobile Hotspot "HELP ME") and connect your laptop or phone to it too.
+3. Power on the car and wait ~1 min.
+
+### 2. Log in to the Pi
+```bash
+ssh pi@ucsdrobocar-148-08.local        # or: ssh pi@192.168.137.175  (Windows/Android often can't resolve .local)
+```
+"Could not resolve hostname" or a timeout means the Pi is not on the hotspot yet: wait, or power-cycle it.
+
+### 3. Start the car website (once after every boot)
+Still on the Pi (not inside the container):
+```bash
+bash ~/start_car_control.sh
+```
+It prints "Car control started" (or "already running") and the address. It starts the website detached inside the container, so it keeps running after you log out. Don't start it from inside `docker exec -it Hriday bash`: it dies when you leave that session.
+
+If `~/start_car_control.sh` is missing (new container or Pi), copy it from the repo: `scp scripts/start_car_control.sh pi@ucsdrobocar-148-08.local:~/`. Log: `docker exec Hriday tail /home/projects/car_control.log`.
+
+### 4. Drive from the page
+1. Open **`http://192.168.137.175:8000`** (or `http://ucsdrobocar-148-08.local:8000`) on any device on the hotspot.
+2. Put the car on the ring, hands clear, START marker not in view.
+3. Press **Start car**: camera + VESC start, ~15 s later the race. Check **Motors off** and **Wait for START** in the Lap timer tab first: with both off the car drives as soon as the race is up; with Wait for START on, it drives once it sees START.
+4. **Stop car** = lane following off + zero throttle (camera stays on). **Stop everything** = also camera + VESC.
+
+Everyone on the page can press every button (there is no login), so agree who drives.
+
+### Without the page (terminal only)
+Two ssh sessions to the Pi, each into the container:
+```bash
+# terminal 1: camera + VESC
+docker start Hriday
+docker exec -it Hriday bash
+source_ros2
+ros2 launch ucsd_robocar_nav2_pkg all_nodes.launch.py
+
+# terminal 2, ~15 s later: lane following, markers, lap timer, page on :8080
+docker exec -it Hriday bash
+source_ros2
+ros2 launch race_checkpoints_pkg race.launch.py            # laps:=1 for a quick test
+```
+Ctrl+C in terminal 2 stops the race, Ctrl+C in terminal 1 the camera + VESC. The race page is then at `http://192.168.137.175:8080` (no Car panel buttons without step 3).
+
+Don't mix the two ways: if the website started the car, stop it on the page before launching by hand (only one program can use the camera and the VESC).
+
+**Emergency stop:** **Stop car** on the page. Without the page: Ctrl+C the race launch, then send zero throttle in case the VESC is still holding the last command (inside the container, after `source_ros2`):
 ```bash
 ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist "{}"
 ```
 
-### From a terminal instead of the page
+### Shut down
+Press **Stop everything** (or Ctrl+C both launches), then on the Pi: `sudo shutdown -h now`. Wait ~20 s before switching the power off.
 
-Everything runs inside the ROS 2 container `Hriday` on the Pi (ROS 2 Jazzy, `ROS_DOMAIN_ID=8`). `node_config.yaml` must have `camera_nav: 0`, because the race launch starts lane following itself.
-
-```bash
-ssh robocar
-docker start Hriday                # only if it is stopped
-docker exec -it Hriday bash
-source_ros2
-ros2 launch ucsd_robocar_nav2_pkg all_nodes.launch.py      # terminal 1: camera + VESC
-ros2 launch race_checkpoints_pkg race.launch.py            # terminal 2, ~15 s later (laps:=1 for a quick test)
-```
+### Other launches
 
 | Launch | What it does | Motors |
 |---|---|---|
-| `race.launch.py` | lane following, markers, lap timer, page on :8080 | on (after START) |
+| `race.launch.py` | lane following, markers, lap timer, page on :8080 | on (after START, unless Motors off) |
 | `identify.launch.py` | prints every marker the camera sees, Lane view, page | off |
 | `demo.launch.py` | fake 3-lap race to try the page (lap 2 skips B) | off (output goes to `/demo/cmd_vel`) |
 
 Quick bench test with the car in the air: `race.launch.py laps:=1`, show Start (wheels spin), wait 3+ s, show Goal (wheels stop).
+
+Notes: everything runs inside the ROS 2 container `Hriday` (ROS 2 Jazzy, `ROS_DOMAIN_ID=8`, set by `source_ros2`'s shell). `node_config.yaml` must have `camera_nav: 0`, because the race launch starts lane following itself.
+
+### For whoever changes the code
+From the repo root in Git Bash on a laptop with the `robocar` ssh alias: `bash scripts/deploy_to_car.sh` (copies the package into the container, builds it, runs the unit tests, restarts the website; a running race keeps the old code until it is restarted). Settings and marker positions saved on the page are already on the car. Two patched class nodes live in `car_patches/`, each installed once per container (the original is kept as `*.orig`): `bash scripts/install_vesc_battery.sh` (VESC node: battery voltage for the Battery tile) and `bash scripts/install_camera_640.sh` (OAK-D node: 640x400 instead of 1280x800, see Notes).
 
 ## Track map and marker calibration
 
@@ -208,4 +251,6 @@ Unit tests (also run by `deploy_to_car.sh`): `test/test_lap_logic.py`, `test_rac
 
 - The container was created with `ROS_DOMAIN_ID=T08`, which is not a number. `~/.bashrc` overrides it to `8`, so interactive shells work. Scripts must `export ROS_DOMAIN_ID=8`.
 - The OAK-D node publishes `camera/color/image_0` unless launched with `topic_name:=/camera/color/image_raw` (as `all_nodes` and `identify.launch.py` do).
-- Camera subscriptions must use RELIABLE QoS: frames are ~3 MB and best-effort dropped ~90 % of them.
+- Camera subscriptions must use RELIABLE QoS: frames are large and best-effort dropped ~90 % of them.
+- Our OAK-D connects at USB 2 (480 Mbit/s) with the current cable. At 1280x800 (3 MB a frame) that gave only 2-4 fps after a while, so the camera now sends 640x400: the same view and the same size all our nodes work at, ~13 fps. A USB 3 cable would add headroom.
+- In a race the page's camera view is drawn by `checkpoint_detector_node` (`/race/view/compressed`, only while someone watches, plus `/race/visible`); the page server has no camera subscription of its own (`own_camera: False`). identify/demo launches still use their own.

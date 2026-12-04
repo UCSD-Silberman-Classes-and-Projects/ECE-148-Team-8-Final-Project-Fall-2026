@@ -70,6 +70,7 @@ class LapManager(Node):
         self.stopped = False
         self.saved = False
         self.stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        self.race_no = 0                # +1 per 'new_race': lets the tests page tell races apart
 
         self.cmd_pub = self.create_publisher(Twist, gp('output_cmd_topic'), 10)
         self.status_pub = self.create_publisher(String, '/race/status', 10)
@@ -154,6 +155,7 @@ class LapManager(Node):
             self.stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
             self.saved = False
             self.stopped = False
+            self.race_no += 1
             log.info('NEW RACE from the GUI: waiting for START' + (' (motors off)' if self.motors_off else ''))
         else:
             log.warn(f'Unknown command from the GUI: {cmd!r}')
@@ -189,8 +191,8 @@ class LapManager(Node):
             log.info(text)
         if outcome in ('lap_finished', 'lap_finished_goal_missed', 'race_finished'):
             lap = self.tracker.laps[-1]
-            log.info(f'Lap {lap["lap"]}: {lap["lap_time_s"]:.2f}s '
-                     f'{"VALID" if lap["valid"] else "INVALID"} missing={lap["missing"]} '
+            log.info(f'Lap {lap["lap"]}: ' + (f'{lap["lap_time_s"]:.2f}s VALID' if lap['valid'] else
+                     f'INVALID, no time, lap counter stays at {self.tracker.valid_count()}') + f' missing={lap["missing"]} '
                      f'flags={lap["out_of_order"]}')
             self.save_results()
         if outcome == 'race_finished':
@@ -206,6 +208,7 @@ class LapManager(Node):
         status['settings'] = self.settings()
         status['motors_off'] = self.motors_off
         status['stopped'] = self.stopped
+        status['race_id'] = f'{self.stamp}-{self.race_no}'
         self.status_pub.publish(String(data=json.dumps(status)))
 
     def save_results(self):
@@ -221,7 +224,7 @@ class LapManager(Node):
                         'split_A_s', 'split_B_s', 'split_C_s'])
             for lap in res['laps']:
                 splits = {s['label']: s['split_s'] for s in lap['splits']}
-                w.writerow([lap['lap'], lap['lap_time_s'], lap['valid'], '-'.join(lap['order']),
+                w.writerow([lap['lap'], '' if lap['lap_time_s'] is None else lap['lap_time_s'], lap['valid'], '-'.join(lap['order']),
                             '-'.join(lap['missing']), '; '.join(lap['out_of_order']), lap['duplicates'],
                             splits.get('A', ''), splits.get('B', ''), splits.get('C', '')])
         self.saved = True

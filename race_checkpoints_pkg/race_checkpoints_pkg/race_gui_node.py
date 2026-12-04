@@ -24,21 +24,13 @@ CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)
 from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import String
 
-from race_checkpoints_pkg.aruco_util import make_aruco
+from race_checkpoints_pkg.aruco_util import COLORS, draw_markers, make_aruco, pretty  # noqa: F401
 from race_checkpoints_pkg import race_settings
 from race_checkpoints_pkg.track_layout import LayoutStore, handle_post
 from race_checkpoints_pkg.track_calib import RingCalibrator, apply_learned, handle_calib
 
 LATCHED_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE,
                          durability=DurabilityPolicy.TRANSIENT_LOCAL)
-
-COLORS = {'START': (80, 200, 255), 'A': (255, 170, 60), 'B': (120, 220, 120),
-          'C': (230, 120, 230), 'GOAL': (80, 80, 255)}
-
-
-def pretty(label):
-    return label.title() if len(label) > 1 else label
-
 
 class Shared:
     def __init__(self):
@@ -73,6 +65,9 @@ class RaceGui(Node):
             ('settings_file', '/home/projects/race_config/race_settings.json'),
             ('calib_file', '/home/projects/race_config/ring_calib.json'),
             ('auto_place', True),       # move the map's markers to the learned spots after every circle
+            # True: own camera subscription + ArUco (identify/demo). race.launch: False, the picture and
+            # the markers in view come from checkpoint_detector_node (/race/view, /race/visible)
+            ('own_camera', True),
         ])
         gp = lambda n: self.get_parameter(n).value  # noqa: E731
         self.labels = dict(zip([int(i) for i in gp('marker_ids')], [str(s).upper() for s in gp('marker_labels')]))
@@ -89,13 +84,19 @@ class RaceGui(Node):
         self.last_proc = 0.0
         self.frames = 0
         self.fps_t0, self.fps_n, self.fps = time.monotonic(), 0, 0.0
+        self.last_frame = 0.0
         self.visible_prev = set()
         self.last_seen = {}            # label -> wall time
         self.log = []                  # [{'t': wall, 'label'}]
         self.race = None
         self.race_t = 0.0
-        self.create_subscription(Image, gp('image_topic'), self.on_image, CAMERA_QOS)
+        if bool(gp('own_camera')):
+            self.create_subscription(Image, gp('image_topic'), self.on_image, CAMERA_QOS)
+        else:
+            self.create_subscription(CompressedImage, '/race/view/compressed', self.on_view, 1)
+            self.create_subscription(String, '/race/visible', self.on_visible, 10)
         self.create_subscription(String, '/race/status', self.on_race, 10)
+        self.create_subscription(String, '/race/command', self.on_command, 10)
         # Ring calibration: learns marker spots + the car position from the detector's confirmed sightings
         shared.calib = RingCalibrator(gp('calib_file'))
         if shared.calib.load_error:
@@ -179,19 +180,25 @@ class RaceGui(Node):
             frame = cv2.resize(frame, (self.width, int(h * self.width / w)))
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         corners, ids = self.detect(gray)
-        visible = set()
-        if ids is not None:
-            for c, i in zip(corners, ids.flatten()):
-                lbl = self.labels.get(int(i))
-                pts = c.reshape(-1, 2).astype(int)
-                color = COLORS.get(lbl, (160, 160, 160))
-                cv2.polylines(frame, [pts], True, color, 3)
-                x, y = pts[:, 0].min(), pts[:, 1].min()
-                text = pretty(lbl) if lbl else f'id {int(i)}?'
-                cv2.putText(frame, text, (int(x), max(int(y) - 8, 20)), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 5)
-                cv2.putText(frame, text, (int(x), max(int(y) - 8, 20)), cv2.FONT_HERSHEY_SIMPLEX, 0.9, color, 2)
-                if lbl:
-                    visible.add(lbl)
+        self.note_visible(draw_markers(frame, corners, ids, self.labels))
+        ok, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, self.quality])
+        if ok:
+            self.new_frame(buf.tobytes())
+
+    def on_command(self, msg):       # New race (GUI / tests page): start the Detections list afresh
+        if msg.data.strip() == 'new_race':
+            self.log, self.last_seen, self.visible_prev = [], {}, set()
+
+    def on_view(self, msg):          # race: the detector's picture (already JPEG, markers drawn)
+        self.new_frame(bytes(msg.data))
+
+    def on_visible(self, msg):       # race: labels the detector has in view
+        try:
+            self.note_visible(set(json.loads(msg.data)))
+        except (ValueError, TypeError):
+            pass
+
+    def note_visible(self, visible):
         wall = time.time()
         for lbl in visible - self.visible_prev:
             self.log.append({'t': wall, 'label': lbl})
@@ -200,12 +207,13 @@ class RaceGui(Node):
             self.last_seen[lbl] = wall
         self.visible_prev = visible
 
-        ok, buf = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, self.quality])
-        if ok:
-            with self.shared.lock:
-                self.shared.jpeg = buf.tobytes()
-                self.shared.seq += 1
-                self.shared.lock.notify_all()
+    def new_frame(self, jpg):
+        with self.shared.lock:
+            self.shared.jpeg = jpg
+            self.shared.seq += 1
+            self.shared.lock.notify_all()
+        now = time.monotonic()
+        self.last_frame = now
         self.fps_n += 1
         if now - self.fps_t0 >= 2.0:
             self.fps = self.fps_n / (now - self.fps_t0)
@@ -217,8 +225,8 @@ class RaceGui(Node):
         with self.shared.lock:
             self.shared.status = {
                 'now': now,
-                'camera_ok': self.shared.jpeg is not None and self.fps > 0.5,
-                'fps': round(self.fps, 1),
+                'camera_ok': self.shared.jpeg is not None and self.fps > 0.5 and time.monotonic() - self.last_frame < 3.0,
+                'fps': round(self.fps, 1) if time.monotonic() - self.last_frame < 3.0 else 0.0,
                 'labels': [self.labels[k] for k in sorted(self.labels)],
                 'visible': sorted(self.visible_prev),
                 'last_seen': self.last_seen,
@@ -275,14 +283,19 @@ def make_handler(shared, html, web_dir):
             self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
             self.send_header('Cache-Control', 'no-store')
             self.end_headers()
-            seq = -1
+            seq, jpg = -1, None
             try:
                 while True:
                     with shared.lock:
-                        shared.lock.wait_for(lambda: getattr(shared, seq_attr) != seq, timeout=5.0)
-                        if getattr(shared, seq_attr) == seq or getattr(shared, jpeg_attr) is None:
-                            continue
-                        seq, jpg = getattr(shared, seq_attr), getattr(shared, jpeg_attr)
+                        fresh = shared.lock.wait_for(lambda: getattr(shared, seq_attr) != seq, timeout=5.0)
+                        if fresh:
+                            seq = getattr(shared, seq_attr)          # seen, even if there is no image yet:
+                            new = getattr(shared, jpeg_attr)         # otherwise wait_for returns at once and
+                            jpg = new if new is not None else jpg    # the loop spins at 100 % CPU
+                    if jpg is None:
+                        continue                                 # nothing to show yet: wait again
+                    # a new frame, or the last one again every 5 s without camera images: that write also
+                    # notices a closed browser tab, so the thread ends instead of waiting forever
                     self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: '
                                      + str(len(jpg)).encode() + b'\r\n\r\n' + jpg + b'\r\n')
             except (BrokenPipeError, ConnectionResetError, OSError):
