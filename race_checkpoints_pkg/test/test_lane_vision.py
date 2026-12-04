@@ -69,6 +69,34 @@ def test_entry_ahead_when_the_edge_straightens():
     assert not find(entry, entry_detect=False, entry_bend=-0.06)['entry']              # switched off
 
 
+def test_edge_only_far_away_means_heading_at_it():
+    beside = arc(floor(), [(0.95, 0.99), (0.85, 0.85), (0.72, 0.72), (0.62, 0.64)])   # plain ring: reaches the bottom
+    res = find(beside, entry_detect=True, edge_near=0.45)
+    assert res['near'] > 0.9 and not res['ahead'] and not res['entry']
+    ahead = arc(floor(), [(0.70, 0.66), (0.85, 0.68), (0.99, 0.70)])                    # window corner: only far away, right
+    res = find(ahead, entry_detect=True, edge_near=0.45)
+    assert res['found'] and res['near'] < 0.45 and res['ahead'] and res['error'] == lane_vision.DEFAULTS['lost_bias']
+    assert not find(ahead, entry_detect=True, edge_near=0.0)['ahead']                  # 0 = off
+    assert not find(ahead, entry_detect=False, edge_near=0.45)['ahead']                # entry detection off
+
+
+RUG = hsv_bgr(110, 60, 100)       # dark blue-grey rug outside the ring (measured Dec 3: floor V 94-133)
+
+
+def test_blue_on_the_dark_rug_is_not_the_edge():
+    img = floor()
+    cv2.rectangle(img, (int(0.55 * W), int(0.62 * H)), (W, H), RUG, -1)
+    rng = np.random.default_rng(1)
+    for _ in range(60):                  # rug speckles that pass the blue filter
+        x, y = int(rng.integers(int(0.6 * W), W - 8)), int(rng.integers(int(0.66 * H), H - 8))
+        cv2.circle(img, (x, y), 4, BLUE, -1)
+    assert find(img, bg_v_min=0)['found']                      # without the check the rug looks like the edge
+    res = find(img, bg_v_min=140)
+    assert not res['found'] and res['rug'] >= 1                # with it: no edge -> gap turn
+    ring = stripe(floor(), 0.78, BLUE)                         # tape on wood still counts
+    assert find(ring, bg_v_min=140)['found']
+
+
 def test_follows_the_outer_edge_not_the_island_line():
     img = stripe(stripe(floor(), 0.25, BLUE), 0.78, BLUE)
     res = find(img)

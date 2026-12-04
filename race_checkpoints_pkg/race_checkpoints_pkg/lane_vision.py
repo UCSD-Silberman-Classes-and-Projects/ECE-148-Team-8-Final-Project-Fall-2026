@@ -26,9 +26,11 @@ DEFAULTS = {
     'lost_bias': -1.0,                           # error with no edge in view (gap at each entry)
     'entry_detect': True,                        # on/off: take the gap turn early when an entry is ahead
     'entry_bend': -0.06,                         # edge leaning less than this = entry ahead: gap turn early
+    'edge_near': 0.0,                            # (off; 0.45 tried Dec 3: worse) edge ends above this fraction of the band = heading at it: gap turn (0 = off)
     'blue_target_x': 0.80,                       # where the outer edge should sit (fraction of width)
     'blue_min_x': 0.35,                          # blue left of this is ignored (island line)
     'blue_h_low': 98, 'blue_h_high': 118, 'blue_s_min': 90, 'blue_v_min': 110,   # tape V 140-220, jeans V < 50
+    'bg_v_min': 140,                             # floor around a blue blob darker than this = rug, ignored (0 = off)
     'roi_top': 0.62, 'roi_bottom': 1.0,          # band of the image to look at (class: rows_offset 0.62)
     'process_width': 640,
     'min_area_px': 40,                           # at process_width: smaller blobs are noise
@@ -55,8 +57,12 @@ def find_lines(frame_bgr, cfg, last_x=None):
         frame_bgr = cv2.resize(frame_bgr, (int(w * s), int(h * s)))
         h, w = frame_bgr.shape[:2]
     y0, y1 = int(h * cfg['roi_top']), max(int(h * cfg['roi_bottom']), int(h * cfg['roi_top']) + 2)
-    mask = blue_mask(cv2.cvtColor(frame_bgr[y0:y1], cv2.COLOR_BGR2HSV), cfg)
-    cands, bends = [], []
+    hsv = cv2.cvtColor(frame_bgr[y0:y1], cv2.COLOR_BGR2HSV)
+    mask = blue_mask(hsv, cfg)
+    bg_min = float(cfg.get('bg_v_min', 0))
+    near_blue = cv2.dilate(mask, np.ones((3, 3), np.uint8), iterations=3) if bg_min > 0 else None
+    cands, bends, nears = [], [], []
+    rug = 0
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     for c in contours:
         area = cv2.contourArea(c)
@@ -71,11 +77,15 @@ def find_lines(frame_bgr, cfg, last_x=None):
         cx = mo['m10'] / mo['m00'] / w
         if cx < cfg['blue_min_x']:
             continue                             # island line
+        if bg_min > 0 and surroundings_v(c, hsv, near_blue) < bg_min:
+            rug += 1
+            continue                             # dark around it: the blue rug outside the ring, not tape on wood
         cands.append((cx, mo['m01'] / mo['m00'] + y0, area))
         bends.append(edge_bend(c, w))
+        nears.append((float(c[:, 0, 1].max()) + 1) / max(y1 - y0, 1))   # 1 = reaches the bottom (beside the car)
     tx = float(cfg['blue_target_x'])
     res = {'found': False, 'x': None, 'error': None, 'raw_error': None, 'capped': False,
-           'candidates': cands, 'target_x': tx, 'bend': None, 'entry': False}
+           'candidates': cands, 'target_x': tx, 'bend': None, 'entry': False, 'near': None, 'ahead': False, 'rug': rug}
     if cands:
         ref = tx if last_x is None else last_x
         k = min(range(len(cands)), key=lambda i: (abs(cands[i][0] - ref), -cands[i][2]))
@@ -83,13 +93,31 @@ def find_lines(frame_bgr, cfg, last_x=None):
         raw = (x - tx) / max(min(tx, 1.0 - tx), 0.05)
         corr = max(-float(cfg['correction_limit']), min(float(cfg['correction_right']), raw))
         res.update(found=True, x=x, raw_error=raw, error=float(cfg['curve_bias']) + corr, capped=corr != raw,
-                   bend=bends[k])
+                   bend=bends[k], near=nears[k])
         # Entry ahead: on the ring the outer edge leans clearly (its far end further left than its near
         # end, bend -0.13 to -0.32 measured); where it turns out along an entry road it straightens
         # (-0.05 to +0.26). Easing the turn there is what drifted the car out, so turn like in the gap.
         if cfg.get('entry_detect', True) and bends[k] is not None and bends[k] > float(cfg['entry_bend']):
             res.update(entry=True, error=float(cfg['lost_bias']))
+        # Edge ahead: on the ring the outer edge runs down beside the car to the bottom of the image. If it
+        # only shows up far away (window corner, Dec 3 evening) the car is heading AT it; its x then looks
+        # 'too far right' and would ease the turn, so turn like in the gap instead.
+        elif cfg.get('entry_detect', True) and nears[k] < float(cfg.get('edge_near', 0)):
+            res.update(entry=True, ahead=True, error=float(cfg['lost_bias']))
     return res, frame_bgr, mask, y0
+
+
+def surroundings_v(contour, hsv, near_blue, pad=12):
+    """Median brightness (V) of the floor in a ~12 px ring around the blob, other blue left out.
+    Tape lies on wood (159-229 on Dec 3), speckles of the blue rug lie on rug (94-133)."""
+    x, y, bw, bh = cv2.boundingRect(contour)
+    hh, ww = hsv.shape[:2]
+    x0, y0, x1, y1 = max(x - pad, 0), max(y - pad, 0), min(x + bw + pad, ww), min(y + bh + pad, hh)
+    blob = np.zeros((y1 - y0, x1 - x0), np.uint8)
+    cv2.drawContours(blob, [contour - np.array([x0, y0])], -1, 255, -1)
+    ring = (cv2.dilate(blob, np.ones((3, 3), np.uint8), iterations=pad) > 0) & (near_blue[y0:y1, x0:x1] == 0)
+    vals = hsv[y0:y1, x0:x1, 2][ring]
+    return float(np.median(vals)) if vals.size >= 50 else 255.0
 
 
 def edge_bend(contour, w, min_height_px=20):
@@ -119,12 +147,16 @@ def debug_image(frame_bgr, res, mask, y0):
     if res['found']:
         cv2.line(img, (int(res['x'] * w), y0), (int(res['x'] * w), h), (0, 0, 255), 3)
         text = f"blue edge  error {res['error']:+.2f}  (edge {res['raw_error']:+.2f})"
-        if res['entry']:
+        if res['ahead']:
+            text = f"edge ahead (near {res['near']:.2f}): gap turn {res['error']:+.2f}"
+        elif res['entry']:
             text = f"entry ahead (bend {res['bend']:+.2f}): gap turn {res['error']:+.2f}"
         elif res['capped']:
             text += '  LIMITED'
     else:
         text = 'no edge: gap turn'
+    if res.get('rug'):
+        text += f"  (rug ignored: {res['rug']})"
     for col, th in (((0, 0, 0), 4), ((255, 255, 255), 1)):
         cv2.putText(img, text, (10, max(y0 - 10, 24)), cv2.FONT_HERSHEY_SIMPLEX, 0.7, col, th)
     return img

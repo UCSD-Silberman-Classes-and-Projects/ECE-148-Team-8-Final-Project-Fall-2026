@@ -26,8 +26,8 @@ from race_checkpoints_pkg.race_settings import LANE_ECHO_TOPIC, SETTINGS_TOPIC, 
 
 CAMERA_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE)   # best-effort drops ~90% of frames
 LATCHED_QOS = QoSProfile(depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-LIVE_KEYS = ('curve_bias', 'correction_limit', 'correction_right', 'lost_bias', 'entry_detect', 'entry_bend', 'blue_target_x', 'blue_min_x',
-             'blue_s_min', 'blue_v_min', 'roi_top', 'record_lane')
+LIVE_KEYS = ('curve_bias', 'correction_limit', 'correction_right', 'lost_bias', 'entry_detect', 'entry_bend', 'edge_near', 'blue_target_x', 'blue_min_x',
+             'blue_s_min', 'blue_v_min', 'bg_v_min', 'roi_top', 'record_lane')
 LOST_AFTER_S = 0.5     # forget the last edge position after this long without an edge
 RECORD_DIR = '/home/projects/lane_frames'
 RECORD_PERIOD_S = 0.5

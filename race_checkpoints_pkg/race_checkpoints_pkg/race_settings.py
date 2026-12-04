@@ -57,6 +57,10 @@ SPEC = [
      'label': 'Entry detection', 'unit': '',
      'help': 'On: when the blue edge straightens out before an entry, the car takes the gap turn early '
              'instead of drifting out. Off: it only turns harder once the edge is gone (the Dec 3 behaviour).'},
+    {'key': 'edge_near', 'node': 'lane', 'group': 'Circle following', 'type': 'float', 'min': 0.0, 'max': 1.0,
+     'label': 'Entry detection: edge only far away', 'unit': '',
+     'help': 'If the blue edge stops above this fraction of the lane band (it does not come down beside the car), '
+             'the car is heading at it: take the gap turn. 0 = off. Ring edge reaches ~1.0.'},
     {'key': 'entry_bend', 'node': 'lane', 'group': 'Circle following', 'type': 'float', 'min': -1.0, 'max': 1.0,
      'label': 'Entry detection: edge lean', 'unit': '',
      'help': 'When the blue edge leans less than this, an entry is ahead and the car takes the gap turn early '
@@ -78,6 +82,10 @@ SPEC = [
      'help': 'Blue further left (the island line) is never followed.'},
     {'key': 'blue_v_min', 'node': 'lane', 'group': 'Circle following', 'type': 'int', 'min': 0, 'max': 255,
      'label': 'Blue: min brightness', 'unit': '', 'help': 'Tape is 140-220, jeans below 50.'},
+    {'key': 'bg_v_min', 'node': 'lane', 'group': 'Circle following', 'type': 'int', 'min': 0, 'max': 255,
+     'label': 'Ignore blue on dark floor', 'unit': '',
+     'help': 'Blue whose surroundings are darker than this is the blue rug, not tape on wood (wood 159-229, rug 94-133 '
+             'on Dec 3). 0 = off. Tape lost in a dark spot: lower it.'},
     {'key': 'blue_s_min', 'node': 'lane', 'group': 'Circle following', 'type': 'int', 'min': 0, 'max': 255,
      'label': 'Blue: min saturation', 'unit': '', 'help': 'Tape is about 100-180.'},
     {'key': 'roi_top', 'node': 'lane', 'group': 'Circle following', 'type': 'float', 'min': 0.3, 'max': 0.95,
