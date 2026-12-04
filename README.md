@@ -1,4 +1,4 @@
-# ECE/MAE 148 Team 8 Final Project: Roundabout Racer with Checkpoint Lap Timer
+# ECE/MAE 148 Team 8 Final Project (Fall 2026): Roundabout Racer with Checkpoint Lap Timer
 
 The car drives laps around an indoor roundabout with **its own circle-following vision** (it follows
 the blue outer edge of the ring), while an ArUco marker system checks the checkpoint order and times
@@ -12,13 +12,24 @@ each lap. Everything is started, watched and tuned from **one web page** on the 
 - Records lap times, the time at each checkpoint, the lap count, and whether each lap was valid.
 - Stops the car automatically after the set number of circuits and saves the results as JSON and CSV.
 
+## Hardware
+
+| Part | What |
+|---|---|
+| Computer | Raspberry Pi 5, ROS 2 Jazzy in Docker (class image `ucsd_robocar:stable`) |
+| Camera | Luxonis OAK-D Lite, colour sensor only, 640x400 |
+| Motor control | VESC (drive motor + steering servo) |
+| Battery | 4S LiPo (14.8-16.8 V) |
+| Markers | 5 printed ArUco markers, `DICT_4X4_50`, ids 0-4 |
+| Track | indoor roundabout, blue tape on a wood floor |
+
 ## What is ours and what comes from the class
 
 The class stack (`ucsd_robocar_nav2_pkg`, `ucsd_robocar_lane_detection2_pkg`) gives us the camera, the VESC and the steering controller. Everything else is in this package (`race_checkpoints_pkg`):
 
 | Part | Where it comes from |
 |---|---|
-| Camera (OAK-D) + VESC (`all_nodes.launch.py`) | class |
+| Camera (OAK-D Lite) + VESC (`all_nodes.launch.py`) | class, with two small patches in `car_patches/` (640x400 frames, battery voltage) |
 | **Lane detection:** finding the line to follow | **ours** (`lane_detection_node`, `lane_vision.py`): blue-edge circle following. The class `lane_detection_node` (white/yellow line centroid) is **not used** any more; it could not keep the car on the ring and off the entry roads |
 | Steering from `/centroid` (PID) and throttle | class `lane_guidance_node`, with our PID values for the ring (`race.yaml`: Kp 0.60, Kd 0.15; class 0.52 / 0.21) |
 | Markers, lap timer, holding/stopping the car | ours (`checkpoint_detector_node`, `lap_manager_node`, `lap_logic.py`) |
@@ -71,24 +82,25 @@ A roundabout taped on a wood floor: a ring between an inner and an outer **blue*
 The white dashes were too sparse to steer from (no line in about half the frames) and the class line finder kept taking the car down the entry roads, so `lane_detection_node` follows the **continuous blue outer edge tape** instead, kept at 80 % from the left of the image:
 
 - **Fixed ring turn:** the car always steers the ring's left turn (*Ring turn*, steering error −0.5). The blue edge only fine-tunes it: at most 0.4 more left (*Line may add left*) and at most 0.25 less left (*Line may ease the turn by*). Just before each entry the edge bends outward along the entry road, and the straights have blue edges too; without these limits the car follows them off the ring.
-- **Entry gaps:** where the edge is missing (each entry), the car steers a firmer left (*Turn with no line*, −1.0) until it sees the edge again. With Kp 0.60 that is 60 % of full steering.
-- **Entry detection (new, not yet tried on the track):** on the ring the edge in the image leans clearly (its far end is left of its near end: "bend" −0.13 to −0.32); just before an entry it straightens out (−0.05 and up) as it turns away along the entry road. When the bend is above *Entry detection: edge lean* (−0.06), the car takes the gap turn early, before it starts drifting out. **Switch it on or off** with *Entry detection* (Race quick switches or Race settings → Circle following); off = the Dec 3 behaviour.
-- **Ignored:** blue left of 35 % (the island line), white and yellow tape, and dark blue (jeans: same hue as the tape but brightness below 50; the tape is 140–220).
+- **Entry gaps:** where the edge is missing (each entry), the car steers a firmer left (*Turn with no line*, −1.0; we ran −1.15) until it sees the edge again. With Kp 0.60, −1.0 is 60 % of full steering.
+- **Entry detection:** on the ring the edge in the image leans clearly (its far end is left of its near end: "bend" −0.13 to −0.32); just before an entry it straightens out (−0.05 and up) as it turns away along the entry road. When the bend is above *Entry detection: edge lean* (−0.06), the car takes the gap turn early, before it starts drifting out. On by default; **switch it on or off** with *Entry detection* (Race quick switches or Race settings → Circle following). Off = the car only turns harder once the edge is gone.
+- **Ignored:** blue left of 35 % (the island line), white and yellow tape, dark blue (jeans: same hue as the tape but brightness below 50; the tape is 140–220), and **blue on the dark rug** outside the ring (*Ignore blue on dark floor*, 140: a blob is dropped if the floor around it is darker than that; wood is 159–229, the rug 94–133).
 - **See what it sees:** switch the camera card to **Lane view**: magenta = blue tape, green = where the edge should be, red = the edge being followed, `LIMITED` = the edge wanted more than the limits allow.
 - **Record Lane view** saves that view twice a second on the car (`/home/projects/lane_frames/<time>/`) to look at a run afterwards.
 - Keep people out of the camera's view during a run (legs and bags in front of the car were the biggest problem in early tests).
 
-All of these are **live settings** (page → Race settings → *Circle following*). Values tuned on Dec 2 (worked, including the entries) plus entry detection:
+All of these are **live settings** (page → Race settings → *Circle following*). Our final values (about 4 clean circles in a row at 13.5–14 s):
 
 | Setting | Value | Change it when |
 |---|---|---|
 | Ring turn | −0.5 | circle too big: more negative; too tight: less negative |
-| Turn with no line | −1.0 | goes straight out at an entry: more negative (next try −1.3); cuts into the island there: less negative (−0.7 was worse) |
-| Entry detection | on | off = the Dec 3 behaviour (only turns harder once the edge is gone) |
+| Turn with no line | −1.0 (we ran −1.15) | goes straight out at an entry: more negative (next try −1.3); cuts into the island there: less negative (−0.7 was worse) |
+| Entry detection | on | off = only turns harder once the edge is gone |
 | Entry detection: edge lean | −0.06 | still drifts out at entries: lower (e.g. −0.09); takes the gap turn on the plain ring: raise |
 | Line may ease the turn by | 0.25 | struggles to correct after an entry: raise (0.15 was too little); heads down a straight: lower |
 | Line may add left | 0.4 | drifts outward on the ring: raise |
 | Blue edge position | 80 % | too close to the edge: raise; too far in: lower |
+| Ignore blue on dark floor | 140 | rug still steers the car: raise; tape lost in dim light: lower (0 = off) |
 
 Tune with the car on the track and **Motors off** (or `identify.launch.py`, which runs the camera, marker check, Lane view and page without steering or the VESC).
 
@@ -113,7 +125,7 @@ Each lap is Start → A → B → C → Goal, timed from Start to Goal. Between 
 
 **Only valid laps count.** An invalid lap is listed as *completed, invalid (not counted)* with no lap time, the lap counter does not move (the next attempt has the same lap number), and the race ends after N **valid** laps. The results file keeps the invalid lap's raw time as `elapsed_s`.
 
-- **Strict order on (final demo):** only the next marker counts. Any other sighting is ignored (*Ignored B … still waiting for A*), and START / GOAL don't end the lap early: the car keeps circling until it sees the marker it needs. Every finished lap is valid; the lap time includes the extra circles (`extra_circles` in the results). Tested Dec 3 by taking A, then B, C and GOAL off the track: nothing out of order ever counted.
+- **Strict order on (final demo):** only the next marker counts. Any other sighting is ignored (*Ignored B … still waiting for A*), and START / GOAL don't end the lap early: the car keeps circling until it sees the marker it needs. Every finished lap is valid; the lap time includes the extra circles (`extra_circles` in the results). Tested by taking A, then B, C and GOAL off the track: nothing out of order ever counted.
 - **Strict order off (testing document):** markers count in any order; a lap is valid only if A, B and C were seen in order and it ended at Goal. A wrong marker makes the lap invalid the moment it counts. If Goal is missed, the next Start closes that lap as invalid ("Goal missed"). A START shown again before any checkpoint of the lap is a repeat (same lap, timer keeps running).
 - **Only Start and Goal:** turn off A, B and C (*Checkpoints in a lap* in Race settings). A lap is then START → GOAL and still valid; the map hides the unused markers.
 
@@ -153,8 +165,8 @@ Lap timer and marker settings:
 | `use_a/b/c` | Checkpoints in a lap | all on | which checkpoints a lap needs |
 | `min_lap_s` | Shortest lap | 3.0 | a Start or Goal sooner than this after a lap starts is ignored |
 | `cooldown_s` | Repeat window | 3.0 | repeat sightings of a marker within this time count as one pass |
-| `min_area_frac` | Min marker size | 0.007 (0.7 % of frame) | raise it if markers count from too far away, lower it if one is missed (0.7 % caught every marker on every circle on Dec 3) |
-| `confirm_frames` | Frames to confirm | 1 | frames in a row a marker must be seen (the camera gives ~6 fps, so a passing marker is often in view for 1-2 frames) |
+| `min_area_frac` | Min marker size | 0.007 (0.7 % of frame) | raise it if markers count from too far away, lower it if one is missed (0.7 % caught every marker on every circle; START at the start spot can be as small as 0.6 %, so we ran 0.5 %) |
+| `confirm_frames` | Frames to confirm | 1 | frames in a row a marker must be seen (a passing marker is often in view for only 1-2 frames, so keep it at 1) |
 | `auto_place` | Move map markers automatically | true | learned marker positions move the map markers |
 
 ## Startup (any teammate, from any laptop)
@@ -162,7 +174,7 @@ Lap timer and marker settings:
 Everything below works from any laptop with a terminal (macOS/Linux Terminal, Windows PowerShell or Git Bash). No repo or setup needed. The car is the shared class Pi; ask the team for the `pi` password.
 
 ### 1. Power and network
-1. Charge the battery (the VESC cuts throttle below ~10.5 V; the page's Battery tile shows 0 % = 14.8 V, 100 % = 16.8 V).
+1. Charge the battery (4S LiPo; the page's Battery tile shows 0 % = 14.8 V, 100 % = 16.8 V). A low battery makes the Pi reboot mid-run.
 2. Turn on the hotspot the car joins (our laptop's Mobile Hotspot "HELP ME") and connect your laptop or phone to it too.
 3. Power on the car and wait ~1 min.
 
@@ -254,3 +266,9 @@ Unit tests (also run by `deploy_to_car.sh`): `test/test_lap_logic.py`, `test_rac
 - Camera subscriptions must use RELIABLE QoS: frames are large and best-effort dropped ~90 % of them.
 - Our OAK-D connects at USB 2 (480 Mbit/s) with the current cable. At 1280x800 (3 MB a frame) that gave only 2-4 fps after a while, so the camera now sends 640x400: the same view and the same size all our nodes work at, ~13 fps. A USB 3 cable would add headroom.
 - In a race the page's camera view is drawn by `checkpoint_detector_node` (`/race/view/compressed`, only while someone watches, plus `/race/visible`); the page server has no camera subscription of its own (`own_camera: False`). identify/demo launches still use their own.
+
+## Known limitations
+
+- Strong window glare can wash out the blue tape at one corner of the ring; close the blinds.
+- If the car arrives wide at one entry road it can still drive onto it (next step: *Turn with no line* −1.3).
+- Marker learning (auto-place) can learn wrong circle times if the car sits at START with START in view before driving; press **Clear** in the Marker calibration panel if the map stops updating.
